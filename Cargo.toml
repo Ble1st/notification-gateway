@@ -1,0 +1,58 @@
+[package]
+name = "notification-gateway"
+version = "1.2.0"
+edition = "2021"
+description = "Signal-/Nachrichtenkanal der privatius-hermes-Installation (Rust-Portierung)"
+
+[lib]
+name = "nwg"
+path = "src/lib.rs"
+
+[[bin]]
+name = "signal-broker"
+path = "src/bin/signal_broker.rs"
+
+[[bin]]
+name = "signal-rpc-filter"
+path = "src/bin/signal_rpc_filter.rs"
+
+[[bin]]
+name = "notify"
+path = "src/bin/notify.rs"
+
+[[bin]]
+name = "privatius-alarm-fallback"
+path = "src/bin/privatius_alarm_fallback.rs"
+
+[[bin]]
+name = "privatius-signal-setpin"
+path = "src/bin/privatius_signal_setpin.rs"
+
+[[bin]]
+name = "privatius-wochenbericht"
+path = "src/bin/privatius_wochenbericht.rs"
+
+[[bin]]
+name = "email-gateway"
+path = "src/bin/email_gateway.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+libc = "0.2"
+unicode-normalization = "0.1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
+imap = { version = "2", default-features = false }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls", "hostname"] }
+mail-parser = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+
+[profile.release]
+lto = true
+strip = true

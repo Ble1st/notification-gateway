@@ -1,0 +1,29 @@
+{
+    "recipient": null,
+    "account": null,
+    "signal_socket": "/run/signal-cli/socket",
+    "listen_socket": null,
+    "host_tag": "HOST",
+    "max_request_bytes": 8192,
+    "max_len": 2000,
+    "dedup_seconds": 600,
+    "queue_max": 50,
+    "send_timeout": 30,
+    "retries": 4,
+    "downgrade_alarm_uids": [1000],
+    "rate": {
+        "global": {"capacity": 10, "per_hour": 60},
+        "per_uid": {"capacity": 5, "per_hour": 30},
+        "alarm": {"capacity": 5, "per_hour": 20},
+        "alarm_global": {"capacity": 30, "per_hour": 120}
+    },
+    "spool_dir": "auto",
+    "spool_max_files": 100,
+    "spool_max_file_bytes": 16384,
+    "spool_max_age_s": 604800,
+    "spool_retry_s": 60,
+    "spool_retry_max_s": 600,
+    "fallback_dir": "auto",
+    "fallback_after_s": 600,
+    "fallback_repeat_s": 3600
+}

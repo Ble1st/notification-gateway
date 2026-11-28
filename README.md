@@ -22,6 +22,63 @@ Keine Secrets: Empfängernummern und Tokens liegen nur auf dem Server
 (systemd-creds bzw. `/etc/privatius/`), hier nur als Pfad oder `.example`.
 Hintergrund: `privatius-hermes/docs/03-dienste.md`, `docs/14-notfallplan.md`.
 
+## Rust-Portierung (dieses Repository)
+
+Alle Funktionen sind als Rust-Portierung unter `src/` vorhanden (drop-in zu
+den Python-Originalen: gleiche Konfiguration, Sockets, Protokolle und Logs):
+
+- `src/bin/signal_broker.rs` ← `opt/privatius/signal-broker/signal_broker.py`
+- `src/bin/signal_rpc_filter.rs` ← `opt/privatius/signal-rpc-filter/signal_rpc_filter.py`
+- `src/bin/notify.rs` ← `sbin/notify`
+- `src/bin/privatius_alarm_fallback.rs`, `src/bin/privatius_signal_setpin.rs`,
+  `src/bin/privatius_wochenbericht.rs` ← gleichnamige `sbin/`-Skripte
+- Bibliothek `nwg` (`src/lib.rs`): gemeinsame Bausteine — JSON-Zeilen-Log
+  (`nwg::log`), strenger JSON-Parser ohne Duplikat-Schluessel
+  (`nwg::strict_json`), Geheimnis-Redaktion (`nwg::redact`), Koeder/
+  Honeytokens (`nwg::koeder`), Unix-Hilfen wie `SO_PEERCRED`, LineReader und
+  systemd-Socket-Activation (`nwg::unix`).
+
+Bauen und testen:
+
+    cargo build --release
+    cargo test --lib
+    cargo doc --open        # Rustdoc: Schnittstelle zu signal-cli, Broker-Protokoll, Email-Kanal
+
+Die Rustdocs sind fuehrend: `src/lib.rs` dokumentiert die komplette
+signal-cli-Schnittstelle (JSON-RPC zeilenweise ueber den Unix-Socket,
+JSON-RPC ueber HTTP `/api/v1/rpc`, SSE-Ereignisstrom `/api/v1/events` und
+die Bestaetigungssemantik `send_confirmed` = Antwort mit `"type":"SUCCESS"`).
+
+## Email-Kanal (email-gateway, neu)
+
+`src/bin/email_gateway.rs` — zweiter Nachrichtenkanal: E-Mail senden und
+empfangen mit **Signal-Freigabe** und Lese-Schnittstelle fuer Hermes:
+
+1. **Senden nur nach Signal-Freigabe.** Hermes/Programme beantragen am
+   Notify-Socket `/run/email-gateway/notify.sock`
+   (`{"op":"mail","to":...,"subject":...,"text":...}`), der Gateway prueft
+   `allowed_to`, legt den Entwurf mit 6-Zeichen-Token ab und stellt ueber den
+   signal-broker die Freigabe-Anfrage ans Handy. Der Besitzer antwortet per
+   Signal („JA <token>“/„NEIN <token>“); die Antwort kommt ueber den
+   Lese-Feed des signal-rpc-filter zurueck. Erst „JA“ fuehrt zum SMTP-Versand
+   (lettre, STARTTLS/rustls), „NEIN“ oder Timeout verwerfen.
+2. **Empfangen (IMAP, UID-Tracking) und Weitergabe:** Mails erlaubter
+   Absender (`allowed_from`) werden an den signal-broker weitergegeben (Betreff
+   „ALARM/WARN“ → level warn) — E-Mail aufs Handy via Signal. Anhaenge werden
+   verworfen (nur Anzahl im Log).
+3. **Hermes kann lesen:** derselbe Inhalt erscheint als JSON-Zeile auf dem
+   Feed-Socket `/run/email-gateway/feed.sock`
+   (`{"jsonrpc":"2.0","method":"mail","params":{"from","subject","text","ts"}}`,
+   read-only, `SO_PEERCRED` auf `feed_user`, wie der rebootd-Feed).
+4. **Wiederholung:** `{"op":"inject","path":...}` bzw. `--inject-mail DATEI`
+   verarbeitet eine gespeicherte EML wie eine empfangene Mail (IMAP-Ausfall,
+   Tests).
+
+Konfiguration: `opt/privatius/email-gateway/email-gateway.json.example`
+(Ziel `/etc/privatius/email-gateway.json`), Passwort als systemd-Credential
+`email-password` (nie im Repo). Units: `systemd/email-gateway.service` und
+`systemd/sockets/email-gateway-{notify,feed}.socket`.
+
 ## Integrationstests
 
 - `tests/integration_llm.py` — kombinierter Test mit dem llm-gateway: startet
@@ -34,6 +91,18 @@ Hintergrund: `privatius-hermes/docs/03-dienste.md`, `docs/14-notfallplan.md`.
   Geprueft: Broker-Ping, Zustellung nur an den festen Empfaenger, direkter
   notify-Text, llmproxy-Alarm bei Auth-Fehler und Guardrail-Block (Injection)
   ueber Broker bis signal-cli, unbeeintraechtigter llmproxy-Normalbetrieb.
+  `SIGNAL_BROKER_CMD` zeigt auf die Rust-Binary (Default `target/release/signal-broker`).
+
+- `tests/smoke_rpc_filter.py` — 15 Pruefungen gegen die Rust-Binary des
+  RPC-Filters mit Mock-signal-cli (HTTP/SSE):
+
+      python3 tests/smoke_rpc_filter.py [PFAD_ZUM_BINARY]
+
+- `tests/integration_email.py` — Email-Kette mit Mock-Broker, Mock-SMTP und
+  Mock-Filter-Feed: Freigabe-Loop (JA/NEIN/Timeout-Pfade), Empfaenger-Auswahl,
+  Weitergabe empfangener Mails an Signal, Hermes-Lese-Feed, inject:
+
+      python3 tests/integration_email.py [PFAD_ZUM_BINARY]
 
 ## Rootless-Container (Compose, signal-cli inklusive)
 

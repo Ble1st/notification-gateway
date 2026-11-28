@@ -1,0 +1,26 @@
+{
+  "socket": "/run/email-gateway/notify.sock",
+  "feed_socket": "/run/email-gateway/feed.sock",
+  "feed_user": "hermes",
+
+  "smtp_host": "smtp.example.net",
+  "smtp_port": 587,
+  "smtp_user": "gateway@example.net",
+  "smtp_from": "gateway@example.net",
+  "allow_insecure": false,
+
+  "imap_host": "imap.example.net",
+  "imap_port": 993,
+  "imap_user": "gateway@example.net",
+  "imap_mailbox": "INBOX",
+  "poll_s": 60,
+
+  "allowed_to": ["chef@example.net"],
+  "allowed_from": ["chef@example.net"],
+
+  "confirm_numbers": ["+491701234567"],
+  "confirm_socket": "/run/signal-rpc-filter-feed/feed.sock",
+  "broker_socket": "/run/signal-broker/notify.sock",
+  "confirm_timeout_s": 600,
+  "forward_warn_prefix": ["ALARM", "WARN"]
+}
