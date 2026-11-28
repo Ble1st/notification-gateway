@@ -1,0 +1,72 @@
+# Ziel: /etc/systemd/system/signal-broker.service — Stand 2026-11-25
+# Schmaler Benachrichtigungs-Broker vor signal-cli (siehe signal_broker.py).
+# Kein Netz (PrivateNetwork + IPAddressDeny), nur Unix-Sockets.
+# 2026-11-25 (Übernahme aus Vergleich): persistenter Spool fuer alarm/warn in
+# /var/lib/signal-broker/spool (StateDirectory) und Marker fuer den zweiten, inhaltsfreien
+# Alarmkanal in /run/privatius-alarm-fallback (RuntimeDirectory, beobachtet von
+# privatius-alarm-fallback.path).
+[Unit]
+Description=signal-broker (Benachrichtigungen an festen Empfaenger)
+Requires=signal-broker.socket
+After=signal-broker.socket signal-cli-daemon.service
+Wants=signal-cli-daemon.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=sigbroker
+Group=sigbroker
+SupplementaryGroups=signal-rpc
+ExecStart=/usr/bin/python3 -I -B /opt/privatius/signal-broker/signal_broker.py
+Environment=SIGNAL_BROKER_CONFIG=/etc/privatius/signal-broker.json
+Restart=on-failure
+RestartSec=5
+# 2026-11-25 (Übernahme aus Vergleich): Spool ueberlebt Neustart und Reboot; nur sigbroker liest ihn.
+StateDirectory=signal-broker
+StateDirectoryMode=0700
+# 2026-11-25 (Übernahme aus Vergleich): Marker fuer privatius-alarm-fallback.path. 0755 + Datei 0644,
+# damit der DynamicUser von privatius-alarm-fallback.service ihn lesen kann (Inhalt: nur Anzahl und
+# Zeitpunkte, kein Text). Preserve: ein Broker-Neustart loescht den Marker nicht (sonst ein
+# ueberfluessiger Lauf der Fallback-Unit).
+RuntimeDirectory=privatius-alarm-fallback
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+
+# --- Haertung ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+PrivateNetwork=yes
+IPAddressDeny=any
+PrivateIPC=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+UMask=0077
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+MemoryMax=64M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

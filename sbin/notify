@@ -1,0 +1,68 @@
+#!/usr/bin/python3 -I
+"""
+notify — Client für signal-broker. Ziel: /usr/local/bin/notify (root:root 0755)
+
+  notify "Text"                 # level info
+  notify -l alarm "Text"        # info | warn | alarm
+  echo "Text" | notify -l warn  # Text von stdin
+  notify --ping                 # Broker + signal-cli erreichbar?
+
+Berechtigt ist, wer den Socket öffnen darf: root und Gruppe "notify".
+Exit: 0 angenommen, 1 Fehler, 2 unterdrückt (Rate-Limit/Duplikat), 3 Broker nicht erreichbar.
+"""
+import argparse
+import json
+import socket
+import sys
+
+SOCK = "/run/signal-broker/notify.sock"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="notify")
+    ap.add_argument("-l", "--level", default="info", choices=["info", "warn", "alarm"])
+    ap.add_argument("--ping", action="store_true")
+    ap.add_argument("--socket", default=SOCK, help=argparse.SUPPRESS)
+    ap.add_argument("text", nargs="*")
+    a = ap.parse_args()
+
+    if a.ping:
+        req = {"op": "ping"}
+    else:
+        text = " ".join(a.text) if a.text else sys.stdin.read(16384)
+        if not text.strip():
+            print("notify: kein Text", file=sys.stderr)
+            return 1
+        req = {"text": text, "level": a.level}
+
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(15)
+            s.connect(a.socket)
+            s.sendall(json.dumps(req, ensure_ascii=False).encode() + b"\n")
+            buf = b""
+            while not buf.endswith(b"\n"):
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+    except OSError as e:
+        print(f"notify: Broker nicht erreichbar: {e}", file=sys.stderr)
+        return 3
+
+    try:
+        resp = json.loads(buf)
+    except ValueError:
+        print("notify: ungültige Antwort vom Broker", file=sys.stderr)
+        return 1
+    if resp.get("ok"):
+        if a.ping:
+            print(f"broker ok, signal-cli {'ok' if resp.get('signal') else 'NICHT erreichbar'}, queue {resp.get('queued')}")
+            return 0 if resp.get("signal") else 1
+        return 0
+    print(f"notify: {resp.get('error')}", file=sys.stderr)
+    return 2 if resp.get("suppressed") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

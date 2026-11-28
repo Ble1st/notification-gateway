@@ -1,0 +1,96 @@
+# Ziel: /etc/systemd/system/signal-rpc-filter.service — Stand 2026-11-24 (Sicherheitsreview, fix-b6)
+# Filter-Proxy vor der JSON-RPC-HTTP-Schnittstelle von signal-cli (siehe signal_rpc_filter.py).
+# Hermes spricht 127.0.0.1:8085 (dieser Dienst), signal-cli lauscht auf 127.0.0.1:8086 und ist per
+# nft nur fuer root und sigfilter erreichbar. Durchgelassen werden nur sichere Methoden an
+# freigegebene Empfaenger, Anhaenge nur als data:-URI; addDevice, unregister & Co. nie (mit Alarm).
+# Config: /etc/privatius/signal-rpc-filter.json (root:sigfilter 0640), Reload per SIGHUP
+# (wird vorher geprueft, kaputte Config -> alte bleibt aktiv).
+# READY erst, wenn signal-cli antwortet (max. 60 s) — hermes-gateway startet danach
+# (Drop-in hermes-gateway.service.d/94-signal-rpc-filter.conf).
+#
+# 2026-11-25 (Übernahme aus Vergleich): eingehende Ereignisse zu Hermes nur noch vom Besitzer
+# (incoming_only_allowed) und Nur-Lese-Feed fuer privatius-reboot ueber
+# signal-rpc-filter-feed.socket (/run/signal-rpc-filter-feed/feed.sock, root:rebootd 0660), per
+# Sockets= uebergeben; der eigene TCP-Listener auf 8085 bleibt. Fehlt die Socket-Unit, laeuft der
+# Filter ohne Feed weiter.
+#
+# Restart-Bremse wie 70-restart-loop-bremse.conf (Befund B3): Backoff 10 s -> 5 min,
+# hoechstens 12 Starts pro Stunde, danach bleibt die Unit failed:
+#   sudo systemctl reset-failed signal-rpc-filter && sudo systemctl start signal-rpc-filter
+[Unit]
+Description=signal-rpc-filter (Filter vor signal-cli JSON-RPC, 127.0.0.1:8085 -> 8086)
+Wants=signal-cli-daemon.service
+After=signal-cli-daemon.service privatius-firewall.service signal-broker.socket
+Before=hermes-gateway.service
+# 2026-11-25 (Übernahme aus Vergleich): Socket des Lese-Feeds vor dem Dienst (Sockets= impliziert das
+# auch, hier ausdruecklich).
+Wants=signal-rpc-filter-feed.socket
+After=signal-rpc-filter-feed.socket
+# StartLimit* gehoeren in [Unit], in [Service] ignoriert systemd sie still.
+StartLimitIntervalSec=1h
+StartLimitBurst=12
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=sigfilter
+Group=sigfilter
+# notify: Alarme ueber den signal-broker (/run/signal-broker/notify.sock)
+SupplementaryGroups=notify
+ExecStartPre=/usr/bin/python3 -I -B /opt/privatius/signal-rpc-filter/signal_rpc_filter.py check-config /etc/privatius/signal-rpc-filter.json
+ExecStart=/usr/bin/python3 -I -B /opt/privatius/signal-rpc-filter/signal_rpc_filter.py
+Environment=SIGNAL_RPC_FILTER_CONFIG=/etc/privatius/signal-rpc-filter.json
+# 2026-11-25 (Übernahme aus Vergleich): Listen-Socket des Lese-Feeds (fd-Name "feed").
+Sockets=signal-rpc-filter-feed.socket
+# Reload: erst pruefen (Fehler sieht, wer "systemctl reload" aufruft), dann SIGHUP.
+# Der Dienst prueft beim SIGHUP selbst noch einmal und behaelt bei Fehlern die alte Config.
+ExecReload=/usr/bin/python3 -I -B /opt/privatius/signal-rpc-filter/signal_rpc_filter.py check-config /etc/privatius/signal-rpc-filter.json
+ExecReload=/bin/kill -HUP $MAINPID
+# Wartet bis zu 60 s auf signal-cli (startup_upstream_wait_s), dann READY.
+TimeoutStartSec=120
+Restart=on-failure
+RestartSec=10s
+RestartSteps=6
+RestartMaxDelaySec=5min
+UMask=0077
+
+# --- Haertung ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+PrivateIPC=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+# Netz: nur Loopback (8085 annehmen, 8086 ansprechen). nft (egress_sigfilter) erlaubt
+# ausserdem nur 127.0.0.1:8086 als Ziel.
+IPAddressAllow=localhost
+IPAddressDeny=any
+# Ressourcen: ein 36-MB-Body braucht kurzzeitig rund das Doppelte (Parsen + neu serialisieren)
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

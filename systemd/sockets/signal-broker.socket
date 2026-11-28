@@ -1,0 +1,15 @@
+# Ziel: /etc/systemd/system/signal-broker.socket
+# Wer in Gruppe "notify" ist (oder root), darf Benachrichtigungen senden.
+[Unit]
+Description=signal-broker Socket (notify)
+
+[Socket]
+ListenStream=/run/signal-broker/notify.sock
+SocketUser=root
+SocketGroup=notify
+SocketMode=0660
+DirectoryMode=0755
+Accept=no
+
+[Install]
+WantedBy=sockets.target

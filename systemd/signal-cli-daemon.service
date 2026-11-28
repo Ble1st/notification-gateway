@@ -1,0 +1,81 @@
+# Ziel: /etc/systemd/system/signal-cli-daemon.service — Stand 2026-11-12
+# signal-cli 0.14.x (native) als User signal, JSON-RPC NUR auf Unix-Socket
+# /run/signal-cli/socket (0770 signal:signal-rpc) + HTTP 127.0.0.1:8085 für den
+# Hermes-Signal-Adapter (SSE + JSON-RPC). Port 8085 per nft nur für root/hermes.
+# Zugriff auf den Socket = volle Kontrolle über den Signal-Account
+# (senden an beliebige Nummern, lesen, Geräte). Deshalb ist nur sigbroker
+# (und spaeter hermes) in signal-rpc.
+[Unit]
+Description=signal-cli JSON-RPC daemon (Unix-Socket, User signal)
+Wants=network-online.target
+After=network-online.target privatius-firewall.service
+
+[Service]
+Type=simple
+User=signal
+Group=signal-rpc
+EnvironmentFile=/etc/privatius/signal.env
+# java.io.tmpdir: libsignal entpackt sein JNI-.so beim Start und laedt es per
+# mmap(PROT_EXEC). /tmp ist noexec -> eigenes Tmp im StateDirectory (0700).
+ExecStart=/usr/local/bin/signal-cli -Djava.io.tmpdir=/var/lib/signal-cli/tmp \
+    --config /var/lib/signal-cli -a ${SIGNAL_ACCOUNT} \
+    daemon --socket /run/signal-cli/socket --http 127.0.0.1:8086 --ignore-stories
+# 2026-11-24 (Sicherheitsreview): HTTP jetzt auf 8086, nur fuer root und den Filter-Proxy
+# signal-rpc-filter (nft). Hermes spricht weiter 127.0.0.1:8085 — dort sitzt der Proxy und laesst
+# nur sichere Methoden an erlaubte Empfaenger durch (vorher volle Kontrolle ueber den Account).
+ExecStartPre=/usr/bin/find /var/lib/signal-cli/tmp -mindepth 1 -delete
+Restart=on-failure
+RestartSec=15
+# stdout = Inhalte empfangener Nachrichten / Sync-Kontakte im Klartext.
+# Darf NICHT ins Journal/rsyslog (persistente /var/log/messages).
+# stderr (Log-Meldungen) bleibt.
+StandardOutput=null
+StandardError=journal
+
+StateDirectory=signal-cli signal-cli/tmp
+StateDirectoryMode=0700
+RuntimeDirectory=signal-cli
+RuntimeDirectoryMode=0750
+UMask=0007
+
+# --- Haertung ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+# Netz: Internet ja (Signal-Server, CDN wechselnd), aber keine lokalen/
+# privaten Netze und kein NetBird (100.64.0.0/10). DNS: 9.9.9.9/1.1.1.1.
+IPAddressAllow=localhost
+IPAddressDeny=link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+# Ressourcen
+MemoryMax=450M
+MemorySwapMax=128M
+TasksMax=128
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target

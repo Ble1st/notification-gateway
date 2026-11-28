@@ -1,0 +1,73 @@
+# Ziel: /etc/systemd/system/privatius-alarm-fallback.service — Stand 2026-11-25
+# 2026-11-25 (Übernahme aus Vergleich): zweiter, INHALTSFREIER Alarmkanal (docs/13-vergleich.md, Abschnitt 5).
+# Ausgeloest von privatius-alarm-fallback.path, wenn der signal-broker einen Marker schreibt (ein Alarm
+# ist seit 10 min nicht per Signal zugestellt). Schickt EINE Meldung "Alarm auf <host> — Signal-Zustellung
+# gestoert seit HH:MM, N Alarme offen" per ntfy-kompatiblem HTTP-POST, hoechstens 1/h. Der Alarmtext liegt
+# hier nicht vor: kein Zugriff auf Spool, Broker oder Signal.
+# Config /etc/privatius/alarm-fallback.json (root 0600, per LoadCredential), fehlt sie oder steht
+# "enabled": false darin -> Hinweis im Journal, Exit 0. Token optional als verschluesseltes Credential:
+#   systemd-creds encrypt --name=alarm-fallback-token - /etc/privatius/creds/alarm-fallback-token.cred
+# Netz: DynamicUser hat keine eigene nft-Kette -> Internet (eth0) frei; NetBird (wt0) braucht eine
+# nft-Regel (siehe Bericht). Lokale Netze und Loopback sind hier per IPAddressDeny gesperrt.
+[Unit]
+Description=privatius Alarm-Rueckfallkanal (inhaltsfreie Meldung, wenn Signal-Alarme haengen)
+After=network-online.target
+# Haengt ein Marker-Schreiber, soll das hier nicht endlos laufen.
+StartLimitIntervalSec=1h
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=privatius-alarmfb
+ExecStart=/usr/bin/python3 -I -B /usr/local/sbin/privatius-alarm-fallback
+# Rate-Limit-Zustand (letzte Meldung) ueberlebt Laeufe und Reboots.
+StateDirectory=privatius-alarm-fallback
+StateDirectoryMode=0700
+# Config und Token: SetCredential= ist der Vorgabewert, falls die Datei fehlt — dann ist das kein
+# Startfehler (systemd: "not being able to retrieve the credential ... is not considered fatal").
+# Der Wert "fehlt" heisst fuer das Programm: keine Config ("aus", Exit 0) bzw. kein Token.
+# (Ein leerer Wert "config:" ist fuer systemd ungueltige Syntax.)
+SetCredential=config:fehlt
+LoadCredential=config:/etc/privatius/alarm-fallback.json
+SetCredential=alarm-fallback-token:fehlt
+LoadCredentialEncrypted=alarm-fallback-token:/etc/privatius/creds/alarm-fallback-token.cred
+TimeoutStartSec=90
+UMask=0077
+
+# --- Haertung ---
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+PrivateIPC=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @cpu-emulation @obsolete
+SystemCallErrorNumber=EPERM
+# Ziel ist ein ntfy-Server im Internet oder ueber NetBird (100.64/10 bleibt deshalb erlaubt);
+# lokale Dienste und private Netze braucht der Dienst nie.
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7 0.0.0.0/8
+MemoryMax=32M
+TasksMax=8
+CPUQuota=50%

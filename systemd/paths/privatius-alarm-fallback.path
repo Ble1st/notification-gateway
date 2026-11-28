@@ -1,0 +1,13 @@
+# Ziel: /etc/systemd/system/privatius-alarm-fallback.path
+# 2026-11-25 (Übernahme aus Vergleich): der signal-broker schreibt den Marker (atomar ersetzt) hoechstens
+# einmal pro Stunde, wenn ein Alarm seit 10 min nicht per Signal zugestellt ist. PathChanged statt
+# DirectoryNotEmpty: der Marker bleibt liegen, ausgeloest wird nur bei einer Aenderung.
+[Unit]
+Description=privatius Alarm-Rueckfallkanal: Marker des signal-broker beobachten
+
+[Path]
+PathChanged=/run/privatius-alarm-fallback/marker.json
+Unit=privatius-alarm-fallback.service
+
+[Install]
+WantedBy=multi-user.target

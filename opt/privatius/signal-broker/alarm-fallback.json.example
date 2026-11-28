@@ -1,0 +1,14 @@
+{
+  "_hinweis": "Ziel: /etc/privatius/alarm-fallback.json (root:root 0600). Gelesen von privatius-alarm-fallback.service per LoadCredential. Fehlt die Datei oder ist enabled false, bleibt der zweite Alarmkanal aus. Die Meldung ist inhaltsfrei: 'Alarm auf <host> — Signal-Zustellung gestört seit HH:MM, N Alarme offen'.",
+  "_token": "Ein Zugangs-Token gehört NICHT hierher, sondern verschlüsselt nach /etc/privatius/creds/alarm-fallback-token.cred: systemd-creds encrypt --name=alarm-fallback-token - /etc/privatius/creds/alarm-fallback-token.cred",
+  "_url": "ntfy.sh ohne Token: das Topic ist das Geheimnis (lang und zufällig wählen). Eigener ntfy über NetBird: http://100.77.x.y/topic mit allow_http true (braucht eine nft-Regel für wt0).",
+  "enabled": true,
+  "url": "https://ntfy.sh/privatius-CHANGE-ME-langes-zufaelliges-topic",
+  "title": "privatius Alarm",
+  "priority": "urgent",
+  "tags": "rotating_light",
+  "host_tag": "privatius-aicore",
+  "timeout_s": 20,
+  "min_interval_s": 3600,
+  "allow_http": false
+}

@@ -1,0 +1,22 @@
+# Ziel: /etc/systemd/system/signal-rpc-filter-feed.socket
+# 2026-11-25 (Übernahme aus Vergleich): Nur-Lese-Feed des signal-rpc-filter fuer privatius-reboot (rebootd).
+# Der Filter bekommt den Socket per Sockets= (sd_listen_fds, Name "feed") und schreibt nur eingehende
+# Nachrichten des Besitzers als JSON-Zeilen (Format der receive-Notification von signal-cli). Er prueft
+# zusaetzlich SO_PEERCRED (nur die uid von rebootd) und trennt jeden Client, der etwas schreibt.
+# Damit braucht rebootd die Gruppe signal-rpc (Vollzugriff auf den Signal-Account) nicht mehr.
+[Unit]
+Description=signal-rpc-filter Lese-Feed fuer privatius-reboot (nur eingehende Nachrichten des Besitzers)
+
+[Socket]
+ListenStream=/run/signal-rpc-filter-feed/feed.sock
+SocketUser=root
+SocketGroup=rebootd
+SocketMode=0660
+DirectoryMode=0755
+Accept=no
+FileDescriptorName=feed
+# Ohne Service= wuerde systemd signal-rpc-filter-feed.service suchen.
+Service=signal-rpc-filter.service
+
+[Install]
+WantedBy=sockets.target
