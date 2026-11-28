@@ -22,6 +22,19 @@ Keine Secrets: Empfängernummern und Tokens liegen nur auf dem Server
 (systemd-creds bzw. `/etc/privatius/`), hier nur als Pfad oder `.example`.
 Hintergrund: `privatius-hermes/docs/03-dienste.md`, `docs/14-notfallplan.md`.
 
+## Integrationstests
+
+- `tests/integration_llm.py` — kombinierter Test mit dem llm-gateway: startet
+  Mock-signal-cli (JSON-RPC), signal-broker, Mock-LLM-Upstream und llmproxy als
+  echte Prozesse und prueft die Alarmkette End-to-End:
+
+      python3 tests/integration_llm.py      # Exit 0 = ok
+      # LLMPROXY=Pfad zu llmproxy.py (Default: ../llm-gateway/opt/privatius/llmproxy/llmproxy.py)
+
+  Geprueft: Broker-Ping, Zustellung nur an den festen Empfaenger, direkter
+  notify-Text, llmproxy-Alarm bei Auth-Fehler und Guardrail-Block (Injection)
+  ueber Broker bis signal-cli, unbeeintraechtigter llmproxy-Normalbetrieb.
+
 ## Rootless-Container (Compose, signal-cli inklusive)
 
 - `Containerfile.signal-cli` — Image `localhost/signal-cli:0.14.2` (JRE 21,
