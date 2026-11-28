@@ -1,0 +1,69 @@
+services:
+  signal-cli:
+    build:
+      context: ..
+      dockerfile: Containerfile.signal-cli
+      args:
+        SIGNAL_CLI_VERSION: "${SIGNAL_CLI_VERSION:-0.14.2}"
+    image: localhost/signal-cli:${SIGNAL_CLI_VERSION:-0.14.2}
+    container_name: signal-cli
+    restart: unless-stopped
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      SIGNAL_ACCOUNT: ${SIGNAL_ACCOUNT:?SIGNAL_ACCOUNT fehlt in .env}
+    volumes:
+      # Registrierung + Identitaet (einmalig auf dem Host registriert)
+      - ./state/signal-cli:/var/lib/signal-cli
+      # Socket-Verzeichnis, gemeinsam mit broker und (read-only fuehrend) llm-gateway
+      - ./run/sockets:/run/sockets
+    tmpfs:
+      - /var/lib/signal-cli/tmp:uid=1000,gid=1000,mode=0700
+
+  signal-rpc-filter:
+    build:
+      context: ..
+      dockerfile: Containerfile.gateway
+    image: localhost/notification-gateway:1.0
+    container_name: signal-rpc-filter
+    restart: unless-stopped
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["python3", "-I", "-B", "/opt/privatius/signal-rpc-filter/signal_rpc_filter.py"]
+    depends_on: [signal-cli]
+    # Hermes (bzw. der Hermes-Container) erreicht nur diesen Filter;
+    # signal-cli HTTP 8086 bleibt im Compose-Netz verborgen.
+    ports:
+      - "127.0.0.1:8085:8085"
+    volumes:
+      - ./signal-rpc-filter.json:/etc/privatius/signal-rpc-filter.json:ro
+
+  signal-broker:
+    image: localhost/notification-gateway:1.0
+    container_name: signal-broker
+    restart: unless-stopped
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      SIGNAL_BROKER_CONFIG: /etc/privatius/signal-broker.json
+    depends_on: [signal-cli]
+    volumes:
+      # Config (Pfade darin: signal_socket=/run/sockets/signal-cli.sock,
+      # listen socket=/run/sockets/notify.sock, alarm_marker_dir=/run/privatius-alarm-fallback)
+      - ./signal-broker.json:/etc/privatius/signal-broker.json:ro
+      - ./state/signal-broker:/var/lib/signal-broker
+      - ./run/sockets:/run/sockets
+      # Marker-Verzeichnis: Host-Path-Unit privatius-alarm-fallback.path beobachtet es
+      - ./run/privatius-alarm-fallback:/run/privatius-alarm-fallback
+
+# Alle drei Dienste im Standard-Netz: 127.0.0.1:8086 (signal-cli HTTP) ist nur
+# im Compose-Netz erreichbar, PEERCRED-Auth des Brokers bleibt wirksam, weil
+# alle Prozesse als interner uid 1000 mit identischem Rootless-Mapping laufen.
+# Egress ohne Proxy/Squid: Host-nft-Allowlist pro uid des Compose-Users;
+# signal-cli braucht nur die Signal-Server.

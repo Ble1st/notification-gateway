@@ -20,7 +20,5 @@ VOLUME ["/var/lib/signal-cli"]
 
 # libsignal entpackt sein JNI-.so und laedt es per mmap(PROT_EXEC):
 # java.io.tmpdir deshalb ins beschreibbare StateDirectory (wie auf dem Host).
-CMD ["java", "-Djava.io.tmpdir=/var/lib/signal-cli/tmp", "-jar", "/opt/signal-cli.jar", \
-     "--config", "/var/lib/signal-cli", \
-     "daemon", "--socket", "/run/sockets/signal-cli.sock", "--http", "127.0.0.1:8086", \
-     "--ignore-stories"]
+# SIGNAL_ACCOUNT kommt aus der .env (compose env_file), nicht ins Image.
+CMD ["/bin/sh", "-c", "exec java -Djava.io.tmpdir=/var/lib/signal-cli/tmp -jar /opt/signal-cli.jar --config /var/lib/signal-cli -a \"$SIGNAL_ACCOUNT\" daemon --socket /run/sockets/signal-cli.sock --http 127.0.0.1:8086 --ignore-stories"]

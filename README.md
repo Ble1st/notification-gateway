@@ -22,21 +22,26 @@ Keine Secrets: Empfängernummern und Tokens liegen nur auf dem Server
 (systemd-creds bzw. `/etc/privatius/`), hier nur als Pfad oder `.example`.
 Hintergrund: `privatius-hermes/docs/03-dienste.md`, `docs/14-notfallplan.md`.
 
-## Rootless-Container (signal-cli inklusive)
+## Rootless-Container (Compose, signal-cli inklusive)
 
 - `Containerfile.signal-cli` — Image `localhost/signal-cli:0.14.2` (JRE 21,
   signal-cli von GitHub-Releases, Version als Build-Arg gepinnt)
 - `Containerfile.gateway` — Image `localhost/notification-gateway:1.0`
   (broker, rpc-filter, notify-Client)
-- `deploy/notification.pod` + `deploy/*.container` — Quadlet-Pod: signal-cli,
-  signal-rpc-filter und signal-broker teilen sich Netz-Namespace und User-Mapping.
-  Damit bleiben die Loopback-Kette (8085 → 8086) und die SO_PEERCRED-Auth
-  des Brokers ohne Code-Änderung gültig.
-- Socket-Verzeichnis `/run/sockets` wird per Volume geteilt (auch mit dem
+- `deploy/compose.yaml` — signal-cli, signal-rpc-filter und signal-broker im
+  gemeinsamen Compose-Netz: 127.0.0.1:8086 (signal-cli HTTP) bleibt nur im
+  Compose-Netz erreichbar, Hermes erreicht nur den Filter auf 8085.
+  Alle Prozesse laufen als interner uid 1000 mit identischem Rootless-Mapping,
+  damit bleiben die Loopback-Kette und die SO_PEERCRED-Auth des Brokers
+  ohne Code-Änderung gültig.
+- Secrets liegen als `deploy/.env` neben der Compose-Datei (nie im Repo, siehe
+  `.gitignore` und `deploy/.env.example`): `SIGNAL_ACCOUNT`, `SIGNAL_CLI_VERSION`.
+  Empfänger stehen in `deploy/signal-broker.json` (Server-only, ebenfalls ignoriert).
+- Socket-Verzeichnis `deploy/run/sockets` wird per Volume geteilt (auch mit dem
   llm-gateway-Container für `notify.sock`).
 - `privatius-alarm-fallback` bleibt ein Host-Oneshot (Path-Unit beobachtet das
-  Marker-Verzeichnis, das der Broker per Volume beschreibt) — er braucht als
-  einziger eigene Netz-Freigabe zum ntfy-Server.
-- Egress ohne Proxy/Squid: Host-nft-Allowlist pro uid des podman-Users;
-  signal-cli braucht nur die Signal-Server, der Rest der Pod-Dienste keine Egress.
+  Marker-Verzeichnis `deploy/run/privatius-alarm-fallback`, das der Broker per
+  Volume beschreibt) — er braucht als einziger eigene Netz-Freigabe zum ntfy-Server.
+- Egress ohne Proxy/Squid: Host-nft-Allowlist pro uid des Compose-Users;
+  signal-cli braucht nur die Signal-Server, der Rest der Dienste keine Egress.
 

@@ -1,0 +1,5 @@
+# Secrets: nur auf dem Server, nie im Repo
+deploy/.env
+deploy/*.json
+deploy/state/
+deploy/run/
