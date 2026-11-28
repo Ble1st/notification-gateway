@@ -45,3 +45,20 @@ Hintergrund: `privatius-hermes/docs/03-dienste.md`, `docs/14-notfallplan.md`.
 - Egress ohne Proxy/Squid: Host-nft-Allowlist pro uid des Compose-Users;
   signal-cli braucht nur die Signal-Server, der Rest der Dienste keine Egress.
 
+### Geraet einrichten (QR, ohne Registrierung)
+
+signal-cli laeuft als **Linked Device** des bestehenden Signal-Accounts — keine
+Registrierung per SMS, keine Nummern-Umschaltung am Telefon:
+
+    podman compose build          # einmalig
+    deploy/link-device.sh         # QR erzeugen (qrencode) und mit der App scannen
+    podman compose up -d          # danach starten
+
+`link-device.sh` ruft `signal-cli link` in einem Wegwerf-Container mit dem
+State-Volume (`deploy/state/signal-cli`) auf, zeigt die `tsdevice:/`-URI als QR
+und legt danach die Geraetedaten im Volume ab. In der Signal-App:
+Einstellungen → Geraeteverknuepfungen → Geraet hinzufuegen. Nach dem Start
+erhaelt der Daemon den Account per `-a $SIGNAL_ACCOUNT` aus der `.env`.
+Das verknuepfte Geraet nach Bedarf in der App wieder entfernen — Ablaufung
+(links die alte Session) uebernimmt der Server.
+
