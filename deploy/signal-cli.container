@@ -1,0 +1,28 @@
+# Rootless-Quadlet fuer signal-cli im notification-Pod
+# Build siehe Containerfile.signal-cli. Account/Registrierung: /var/lib/signal-cli
+# als Volume — einmalig auf dem Host registriert (nummer nicht im Repo).
+[Unit]
+Description=signal-cli JSON-RPC daemon (Unix-Socket, HTTP nur im Pod-Loopback)
+Requires=notification-pod.service
+After=notification-pod.service
+
+[Container]
+Image=localhost/signal-cli:0.14.2
+ContainerName=signal-cli
+Pod=notification.pod
+Volume=%h/privatius/state/signal-cli:/var/lib/signal-cli:Z
+Volume=%h/privatius/run/sockets:/run/sockets:rw,Z
+EnvironmentFile=%h/privatius/signal-cli/signal.env
+# signal-cli speichert Anhaenge JEDES Absenders ohne Grenze — Aufräumregel des
+# Hosts (systemd/tmpfiles/privatius-signal-attachments.conf) greift hier nicht:
+# Groesse des Volume begrenzen (podman volume / host quota, z. B. 512 MB).
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=yes
+
+[Service]
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target

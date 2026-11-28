@@ -1,0 +1,32 @@
+# Rootless-Quadlet fuer signal-broker im notification-Pod
+# Zustellung nur an feste Empfaenger (Config), Spool in /var/lib/signal-broker,
+# Marker fuer den Alarm-Rueckfallkanal ins geteilte Run-Verzeichnis (Host-Path-Unit
+# privatius-alarm-fallback.path beobachtet es weiter).
+[Unit]
+Description=signal-broker (Text an feste Empfaenger, Spool, Alarm-Marker)
+Requires=notification-pod.service signal-cli.service
+After=notification-pod.service signal-cli.service
+
+[Container]
+Image=localhost/notification-gateway:1.0
+ContainerName=signal-broker
+Pod=notification.pod
+Volume=%h/privatius/signal-broker/signal-broker.json:/etc/privatius/signal-broker.json:ro,Z
+Volume=%h/privatius/state/signal-broker:/var/lib/signal-broker:Z
+Volume=%h/privatius/run/sockets:/run/sockets:rw,Z
+Volume=%h/privatius/run/privatius-alarm-fallback:/run/privatius-alarm-fallback:rw,Z
+Environment=SIGNAL_BROKER_CONFIG=/etc/privatius/signal-broker.json
+# Config-Pfade im signal-broker.json:
+#   signal_socket: /run/sockets/signal-cli.sock
+#   listen socket: /run/sockets/notify.sock
+#   alarm_marker_dir: /run/privatius-alarm-fallback
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=yes
+
+[Service]
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

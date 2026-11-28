@@ -1,0 +1,25 @@
+# Rootless-Quadlet fuer signal-rpc-filter im notification-Pod
+# Hermes (bzw. spaeter der Hermes-Container) spricht 127.0.0.1:8085 an und
+# erreicht nur die gefilterten Methoden/Empfaenger; weitergeleitet wird an
+# 127.0.0.1:8086 (signal-cli, im selben Pod-Netz-Namespace).
+[Unit]
+Description=signal-rpc-filter (Filter vor der signal-cli JSON-RPC-HTTP-Schnittstelle)
+Requires=notification-pod.service signal-cli.service
+After=notification-pod.service signal-cli.service
+
+[Container]
+Image=localhost/notification-gateway:1.0
+ContainerName=signal-rpc-filter
+Pod=notification.pod
+Exec=python3 -I -B /opt/privatius/signal-rpc-filter/signal_rpc_filter.py
+Volume=%h/privatius/signal-rpc-filter/signal-rpc-filter.json:/etc/privatius/signal-rpc-filter.json:ro,Z
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=yes
+
+[Service]
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

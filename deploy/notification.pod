@@ -1,0 +1,18 @@
+# Rootless-Quadlet-Pod fuer den notification-gateway
+# (Ziel: ~/.config/containers/systemd/notification.pod)
+# Pod statt einzelner Container: signal-cli, signal-rpc-filter und signal-broker
+# teilen sich Netz-Namespace und User-Mapping. Damit bleiben die Loopback-Kette
+# (Hermes -> 8085 Filter -> 127.0.0.1:8086 signal-cli) und die SO_PEERCRED-Auth
+# des signal-broker ohne Code-Aenderung gueltig.
+[Unit]
+Description=notification-gateway Pod (signal-cli + rpc-filter + broker)
+
+[Pod]
+PublishPort=127.0.0.1:8085:8085
+
+[Service]
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

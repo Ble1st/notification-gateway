@@ -1,0 +1,22 @@
+# notification-Dienste fuer den notification-gateway-Pod — rootless Container
+# Build:  podman build -t localhost/notification-gateway:1.0 .
+# Enthaelt signal-broker (Zustellung an feste Empfaenger), signal-rpc-filter
+# (Filter vor signal-cli HTTP) und den notify-Client. Nur Python-stdlib.
+FROM python:3.12-slim-bookworm
+
+RUN groupadd -g 1000 sigbroker && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin sigbroker \
+    && mkdir -p /opt/privatius /etc/privatius /run/sockets /var/lib/signal-broker /usr/local/bin \
+    && chown -R sigbroker:sigbroker /var/lib/signal-broker /run/sockets
+
+COPY opt/privatius/signal-broker/signal_broker.py /opt/privatius/signal-broker/signal_broker.py
+COPY opt/privatius/signal-rpc-filter/signal_rpc_filter.py /opt/privatius/signal-rpc-filter/signal_rpc_filter.py
+COPY sbin/notify /usr/local/bin/notify
+
+USER 1000:1000
+WORKDIR /opt/privatius
+VOLUME ["/var/lib/signal-broker"]
+
+# Pfade im Container (Config anpassen, siehe deploy/*.container):
+#   signal_socket:  /run/sockets/signal-cli.sock
+#   listen socket:  /run/sockets/notify.sock
+CMD ["python3", "-I", "-B", "/opt/privatius/signal-broker/signal_broker.py"]

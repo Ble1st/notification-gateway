@@ -1,0 +1,26 @@
+# signal-cli fuer den notification-gateway-Pod — rootless Container
+# Build:  podman build -t localhost/signal-cli:0.14 --build-arg SIGNAL_CLI_VERSION=0.14.2 .
+# signal-cli 0.14.x (native) als User signal, JSON-RPC auf Unix-Socket.
+# Der Socket liegt im geteilten Verzeichnis /run/sockets (Pod-Volume),
+# gemeinsam mit signal-broker (siehe deploy/*.container).
+FROM eclipse-temurin:21-jre-jammy
+
+ARG SIGNAL_CLI_VERSION=0.14.2
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 1000 signal \
+    && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin signal \
+    && mkdir -p /var/lib/signal-cli/tmp /run/sockets \
+    && chown -R signal:signal /var/lib/signal-cli /run/sockets \
+    && curl -fsSL "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux.tar.gz" \
+       | tar -xz --strip-components=1 -C /opt
+
+USER 1000:1000
+VOLUME ["/var/lib/signal-cli"]
+
+# libsignal entpackt sein JNI-.so und laedt es per mmap(PROT_EXEC):
+# java.io.tmpdir deshalb ins beschreibbare StateDirectory (wie auf dem Host).
+CMD ["java", "-Djava.io.tmpdir=/var/lib/signal-cli/tmp", "-jar", "/opt/signal-cli.jar", \
+     "--config", "/var/lib/signal-cli", \
+     "daemon", "--socket", "/run/sockets/signal-cli.sock", "--http", "127.0.0.1:8086", \
+     "--ignore-stories"]
