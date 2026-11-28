@@ -1,0 +1,189 @@
+#!/usr/bin/python3 -I -B
+"""privatius-signal-setpin — Ziel: /usr/local/sbin/privatius-signal-setpin (root:root 0755)
+Stand 2026-11-25, v1.0.0 (Übernahme aus Vergleich, docs/13-vergleich.md Abschnitt 5)
+
+Setzt (oder entfernt) die Registrierungssperre (Signal-PIN) des Bot-Accounts von signal-cli.
+
+Warum:
+  Eine Telefonnummer ist kein sicherer Besitznachweis. Wer die Nummer übernimmt (SIM-Tausch beim
+  Provider, abgefangene SMS, Rufumleitung für den Sprachanruf-Code), kann den Signal-Account des
+  Servers auf einem eigenen Gerät NEU REGISTRIEREN: dann gehen alle Alarme an ihn, und
+  privatius-reboot/Hermes sehen einen fremden Account. Mit Registrierungssperre verlangt Signal bei
+  einer Neuregistrierung zusätzlich diese PIN.
+  Grenze (Signal-Regel, signal-cli: "resets after 7 days of inactivity"): die Sperre verfällt, wenn
+  der Account 7 Tage lang inaktiv ist — signal-cli läuft hier als Daemon und hält den Account aktiv;
+  steht der Server länger als 7 Tage, ist die Sperre weg (danach neu setzen). Deshalb prüft
+  privatius-reboot zusätzlich optional die UUID des Besitzers ("owner_uuid").
+  Die PIN wird für eine Neuregistrierung des BOT-Accounts gebraucht (z. B. nach Verlust von
+  /var/lib/signal-cli): im Passwortmanager ablegen. Ohne PIN: 7 Tage Inaktivität abwarten.
+
+Sicherheit:
+  - PIN nur vom Terminal (/dev/tty), zweimal, ohne Echo; nie als Argument, nie aus der Umgebung,
+    nie aus einer Pipe (sonst Abbruch).
+  - spricht als root direkt mit dem Unix-Socket von signal-cli (/run/signal-cli/socket). Hermes kann
+    setPin/removePin nicht: der signal-rpc-filter sperrt beide Methoden immer (mit Alarm).
+  - Die PIN steht in keiner Ausgabe und keinem Log; Fehlertexte von signal-cli werden gekürzt.
+
+Aufruf (als root):
+  privatius-signal-setpin              PIN setzen (Registrierungssperre an)
+  privatius-signal-setpin --remove     Registrierungssperre entfernen (JSON-RPC removePin)
+  Optionen: --socket PFAD (Standard /run/signal-cli/socket), --account +49… (nur nötig, wenn
+            signal-cli im Mehr-Account-Modus läuft; hier läuft er mit -a, also nicht nötig)
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import sys
+import termios
+import time
+
+VERSION = "1.0.0"
+SOCK = "/run/signal-cli/socket"
+TIMEOUT = 90                       # setPin spricht mit den Signal-Servern (SVR): kann dauern
+MIN_LEN, MAX_LEN = 6, 64
+
+
+def read_secret(prompt: str) -> str:
+    """Eine Zeile vom Terminal ohne Echo. Kein TTY -> Abbruch (kein Rückfall auf stdin)."""
+    try:
+        fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+    except OSError:
+        raise SystemExit("Abbruch: kein Terminal (/dev/tty). Die PIN wird nur interaktiv gelesen.")
+    try:
+        if not os.isatty(fd):
+            raise SystemExit("Abbruch: /dev/tty ist kein Terminal.")
+        old = termios.tcgetattr(fd)
+        new = termios.tcgetattr(fd)
+        new[3] &= ~(termios.ECHO | termios.ECHONL)
+        os.write(fd, prompt.encode())
+        buf = b""
+        try:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, new)
+            while not buf.endswith(b"\n") and len(buf) < 1024:
+                chunk = os.read(fd, 256)
+                if not chunk:
+                    break
+                buf += chunk
+        finally:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, old)
+            os.write(fd, b"\n")
+    finally:
+        os.close(fd)
+    try:
+        return buf.decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError:
+        raise SystemExit("Abbruch: Eingabe ist kein UTF-8.")
+
+
+def pin_problem(pin: str) -> str | None:
+    if not MIN_LEN <= len(pin) <= MAX_LEN:
+        return f"PIN muss {MIN_LEN} bis {MAX_LEN} Zeichen haben (Signal selbst verlangt mindestens 4)."
+    if pin != pin.strip() or any(not c.isprintable() for c in pin):
+        return "PIN ohne Leerzeichen am Anfang/Ende und ohne Steuerzeichen."
+    if pin.isdigit() and (len(set(pin)) == 1 or pin in "0123456789012345678909876543210"):
+        return "PIN zu einfach (gleiche Ziffern oder Zahlenfolge)."
+    return None
+
+
+def rpc(sock_path: str, method: str, params: dict) -> dict:
+    """Eine JSON-RPC-Anfrage an signal-cli; receive-Notifications auf derselben Verbindung werden
+    übersprungen. -> result (dict) oder SystemExit mit gekürztem Fehlertext."""
+    rid = f"setpin-{os.getpid()}-{int(time.time())}"
+    req = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
+    deadline = time.monotonic() + TIMEOUT
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(10)
+        try:
+            s.connect(sock_path)
+        except OSError as e:
+            raise SystemExit(f"signal-cli nicht erreichbar ({sock_path}): {type(e).__name__}. "
+                             "Läuft signal-cli-daemon.service? Als root aufgerufen?")
+        s.sendall(json.dumps(req).encode() + b"\n")
+        buf = b""
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise SystemExit(f"keine Antwort von signal-cli in {TIMEOUT} s — Ergebnis unbekannt, "
+                                 "Journal von signal-cli-daemon prüfen.")
+            s.settimeout(left)
+            try:
+                chunk = s.recv(65536)
+            except socket.timeout:
+                continue
+            if not chunk:
+                raise SystemExit("signal-cli hat die Verbindung geschlossen — Ergebnis unbekannt.")
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(msg, dict) or msg.get("id") != rid:
+                    continue                          # z. B. eingehende Nachrichten (receive)
+                if "error" in msg:
+                    err = msg["error"] if isinstance(msg["error"], dict) else {"message": str(msg["error"])}
+                    text = re.sub(r"[\x00-\x1f\x7f]", " ", str(err.get("message", "")))[:300]
+                    raise SystemExit(f"signal-cli meldet einen Fehler (Code {err.get('code')}): {text}")
+                return msg.get("result") if isinstance(msg.get("result"), dict) else {}
+            if len(buf) > 8 * 1024 * 1024:
+                buf = b""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        prog="privatius-signal-setpin",
+        description="Registrierungssperre (Signal-PIN) des Bot-Accounts setzen oder entfernen. "
+                    "Die PIN wird nur interaktiv und ohne Echo gelesen.")
+    ap.add_argument("--remove", action="store_true", help="Registrierungssperre entfernen (removePin)")
+    ap.add_argument("--socket", default=SOCK, help=f"Unix-Socket von signal-cli (Standard {SOCK})")
+    ap.add_argument("--account", help="nur im Mehr-Account-Modus von signal-cli: +E.164 des Bot-Accounts")
+    a = ap.parse_args()
+    if os.geteuid() != 0:
+        print("Bitte als root aufrufen (sudo): nur root erreicht den Socket von signal-cli.", file=sys.stderr)
+        return 2
+    params = {}
+    if a.account:
+        if not re.fullmatch(r"\+[1-9][0-9]{6,14}", a.account):
+            print("--account muss eine E.164-Nummer sein (+49…).", file=sys.stderr)
+            return 2
+        params["account"] = a.account
+
+    if a.remove:
+        print("Registrierungssperre ENTFERNEN. Danach kann jeder, der die Nummer des Bot-Accounts "
+              "übernimmt (SIM-Tausch, SMS-Code), den Account neu registrieren.")
+        if read_secret("Zum Bestätigen ENTFERNEN eingeben: ") != "ENTFERNEN":
+            print("Abgebrochen, nichts geändert.")
+            return 1
+        rpc(a.socket, "removePin", params)
+        print("OK: Registrierungssperre entfernt (removePin). Neu setzen: privatius-signal-setpin")
+        return 0
+
+    print("Registrierungssperre (Signal-PIN) für den Bot-Account setzen.\n"
+          "  Schützt gegen Neuregistrierung der Nummer durch Fremde (SIM-Tausch, abgefangene SMS).\n"
+          "  Verfällt nach 7 Tagen Inaktivität des Accounts (Signal-Regel) — signal-cli hält ihn aktiv.\n"
+          "  PIN im Passwortmanager ablegen: sie wird für eine eigene Neuregistrierung gebraucht.\n"
+          f"  {MIN_LEN}-{MAX_LEN} Zeichen, Buchstaben erlaubt. Entfernen: privatius-signal-setpin --remove")
+    pin = read_secret("Neue PIN: ")
+    problem = pin_problem(pin)
+    if problem:
+        print("Abbruch: " + problem, file=sys.stderr)
+        return 1
+    if read_secret("PIN wiederholen: ") != pin:
+        print("Abbruch: die Eingaben stimmen nicht überein, nichts geändert.", file=sys.stderr)
+        return 1
+    params["pin"] = pin
+    try:
+        rpc(a.socket, "setPin", params)
+    finally:
+        params.pop("pin", None)
+        pin = ""
+    print("OK: Registrierungssperre gesetzt (setPin). signal-cli hat die PIN bestätigt.\n"
+          "  Prüfen lässt sie sich nicht abfragen; bei einer Neuregistrierung: signal-cli verify --pin.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

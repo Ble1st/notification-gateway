@@ -1,0 +1,813 @@
+#!/usr/bin/python3 -I
+"""
+privatius-wochenbericht — Wochenbericht per Signal (über notify/Broker).
+Ziel: /usr/local/sbin/privatius-wochenbericht (root:root 0755)
+Läuft über privatius-wochenbericht.timer (So 18:00 Europe/Berlin) als root, nur lesend.
+
+  privatius-wochenbericht            # bauen + senden
+  privatius-wochenbericht --dry-run  # nur ausgeben
+
+Datenbanken anderer Dienste werden nie so geöffnet, dass root neue Dateien anlegt
+(-shm/-wal gehören dem Dienst): existiert -shm, normal read-only, sonst immutable.
+
+Version 2 (2026-11-25, fix-b8): neue Abschnitte
+  - 🖼️ Bilder: Anzahl und Kosten der Woche (llmproxy-Ledger, Endpunkt "images")
+  - 📞 Telefon: Anrufe, Minuten, Anrufe mit PIN-/Code-Fehlern, Ergebnis-Verteilung (Journal voice-bridge)
+  - 🚦 Guard: Aufrufe, Rückfragen, Sperren (unbekannt/BREMSE/BREMSE-NOTAUS/RUHE) aus guard-audit.log.
+    Das Log gehört hermes: gelesen ohne Symlinks (jede Ebene unterhalb von /home/hermes O_NOFOLLOW),
+    O_NONBLOCK, nur reguläre Datei, nur die letzten 32 MB; Namen nur, wenn sie wie Werkzeugnamen aussehen.
+    Die Zahlen sind so verlässlich wie der Agent selbst (er kann sein Log beschreiben).
+  - 🚨 Sicherheit: NOTAUS-Auslösungen (davon Köder-Alarme) aus dem Journal, Ruhemodus/NOTAUS jetzt
+  - 🗄️ Platz hermes aus /run/privatius-quota/status.json
+  - Gedächtnis-Rückblick als EIGENE Nachricht (der Broker kürzt bei 2000 Zeichen): neue aktive
+    Erinnerungen der Woche (bis 12, wichtigste zuerst), berichtigt/geändert/vergessen, Hinweis /vergiss.
+    brain.db wird wie bisher nur als Eigentümer gelesen (setpriv); die Ausgabe des Kindprozesses ist jetzt
+    hart begrenzt (Lesen bricht ab, statt alles in den Speicher zu holen).
+  - Zu langer Bericht: erst eingerückte Detailzeilen von hinten weglassen, dann hart kürzen — so bleiben
+    die Kopfzeilen (auch die Sicherheitszeilen am Ende) erhalten.
+"""
+import collections
+import json
+import os
+os.environ["LC_ALL"] = "C.UTF-8"   # Ausgaben von rpm/systemctl/dnf werden geparst — nie lokalisiert
+import re
+import selectors
+import shutil
+import stat
+import sqlite3
+import subprocess
+import sys
+import time
+import unicodedata
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+TZ = ZoneInfo("Europe/Berlin")
+DAYS = 7
+NOTIFY = "/usr/local/bin/notify"
+MAX_LEN = 1900
+LLM_CFG = "/etc/privatius/llmproxy.json"
+BRAIN_DB = "/home/hermes/.hermes/memory/brain.db"
+AUDITS = {
+    "sandbox": "/var/lib/sbx-gateway/audit.jsonl",
+    "web": "/var/lib/web-gateway/audit.jsonl",
+    "stt": "/var/lib/voxtral-stt/audit.jsonl",
+}
+# 2026-11-25 (fix-b8): Quellen der neuen Abschnitte
+QUOTA_STATUS = "/run/privatius-quota/status.json"
+HERMES_DIR = "/home/hermes"                          # Pfade darunter gehören dem Agenten
+GUARD_LOG = "/home/hermes/.hermes/logs/guard-audit.log"
+GUARD_MAX = 32 << 20                                 # nur die letzten 32 MB lesen
+RUHEMODUS = "/etc/privatius/hermes-ruhemodus"
+KILLSWITCH = "/etc/privatius/llmproxy.disabled"
+NAME_RE = re.compile(r"[a-z0-9][a-z0-9_.:-]{0,79}")  # nur so aussehende Namen werden gezeigt
+RUECKBLICK_MAX = 12
+UNITS = ["hermes-gateway", "signal-cli-daemon", "signal-broker", "llmproxy", "radicale", "sbx-gateway",
+         "web-gateway", "voxtral-stt", "crowdsec", "crowdsec-firewall-bouncer", "netbird", "sshd"]
+MEM_UNITS = ["hermes-gateway", "signal-cli-daemon", "crowdsec", "user@1001"]
+
+
+def sh(cmd, timeout=30) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def opendb(path):
+    if not os.path.exists(path):
+        return None
+    if os.path.exists(path + "-shm"):
+        return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+    return sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
+
+
+def jsonl(path, since_ts):
+    """Einträge ab since_ts (epoch); akzeptiert ts als Zahl oder ISO-String; inkl. Rotation .1"""
+    for p in (path + ".1", path):
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue
+                    ts = e.get("ts")
+                    if isinstance(ts, str):
+                        try:
+                            ts = datetime.fromisoformat(ts).timestamp()
+                        except ValueError:
+                            continue
+                    if isinstance(ts, (int, float)) and ts >= since_ts:
+                        yield e
+        except OSError:
+            continue
+
+
+def eur(x):
+    return f"{x:.2f} €" if x >= 0.995 else f"{x * 100:.1f} ct"
+
+
+# --- 2026-11-25 (fix-b8): Hilfen für Daten, die der Agent beeinflussen kann ------------------------------
+def einzeilig(text, n: int) -> str:
+    """Einzeilig, ohne Steuer-/Format-/Bidi-Zeichen und Zeilentrenner, höchstens n Zeichen."""
+    t = unicodedata.normalize("NFC", str(text))
+    t = "".join(" " if unicodedata.category(ch)[0] in "CZ" else ch for ch in t)
+    t = " ".join(t.split())
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
+def ist_zahl(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < float("inf")
+
+
+def lies_klein(path: str, limit: int = 65536) -> bytes:
+    """Kleine Statusdatei lesen: kein Symlink, keine FIFO (O_NONBLOCK), nur reguläre Datei, begrenzt."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("keine reguläre Datei")
+        data = os.read(fd, limit + 1)
+    finally:
+        os.close(fd)
+    if len(data) > limit:
+        raise ValueError("zu groß")
+    return data
+
+
+def lies_ende_sicher(path: str, base: str, limit: int) -> tuple[bytes, bool]:
+    """Die letzten `limit` Bytes einer Datei unterhalb von `base`, die dem Agenten gehört.
+    Jede Ebene unterhalb von base wird mit O_NOFOLLOW geöffnet (kein Symlink, auch nicht im Verzeichnis-
+    pfad), die Datei mit O_NONBLOCK (eine untergeschobene FIFO blockiert nicht) und muss regulär sein.
+    -> (Daten ab der ersten vollständigen Zeile, gekürzt?). Fehlt etwas: FileNotFoundError."""
+    teile = os.path.relpath(path, base).split(os.sep)
+    if not teile or any(t in ("", ".", "..") for t in teile):
+        raise ValueError("Pfad nicht unterhalb von base")
+    d = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for t in teile[:-1]:
+            nd = os.open(t, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=d)
+            os.close(d)
+            d = nd
+        fd = os.open(teile[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC,
+                     dir_fd=d)
+    finally:
+        os.close(d)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("keine reguläre Datei")
+        start = max(0, st.st_size - limit)
+        if start:
+            os.lseek(fd, start, os.SEEK_SET)
+        chunks, left = [], limit
+        while left > 0:
+            b = os.read(fd, min(left, 1 << 20))
+            if not b:
+                break
+            chunks.append(b)
+            left -= len(b)
+    finally:
+        os.close(fd)
+    data = b"".join(chunks)
+    if start:                                       # angeschnittene erste Zeile verwerfen
+        nl = data.find(b"\n")
+        data = data[nl + 1:] if nl >= 0 else b""
+    return data, bool(start)
+
+
+def run_begrenzt(cmd, max_out: int, timeout: float) -> tuple[int, bytes, bytes]:
+    """Wie subprocess.run, aber stdout höchstens max_out Bytes (sonst Abbruch + ValueError) und
+    stderr nur die letzten 4 KB. Der Kindprozess läuft als Eigentümer fremder Daten — root holt nie
+    mehr als die erwartete Menge in den Speicher."""
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    sel = selectors.DefaultSelector()
+    out, err = bytearray(), bytearray()
+    try:
+        sel.register(p.stdout, selectors.EVENT_READ, "out")
+        sel.register(p.stderr, selectors.EVENT_READ, "err")
+        deadline = time.monotonic() + timeout
+        offen = 2
+        while offen:
+            rest = deadline - time.monotonic()
+            if rest <= 0:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            for key, _ in sel.select(rest):
+                b = os.read(key.fileobj.fileno(), 65536)
+                if not b:
+                    sel.unregister(key.fileobj)
+                    offen -= 1
+                elif key.data == "out":
+                    out += b
+                    if len(out) > max_out:
+                        raise ValueError("Ausgabe zu groß")
+                else:
+                    err = (err + b)[-4096:]
+        rc = p.wait(timeout=max(0.1, deadline - time.monotonic()))
+    except BaseException:
+        p.kill()
+        p.wait()
+        raise
+    finally:
+        sel.close()
+        p.stdout.close()
+        p.stderr.close()
+    return rc, bytes(out), bytes(err)
+
+
+def section_kosten(since_day, since_ts):
+    out = []
+    try:
+        cfg = json.load(open(LLM_CFG))
+        con = opendb(cfg["db_path"])
+    except (OSError, ValueError, KeyError):
+        return ["💶 Kosten: llmproxy-Daten nicht lesbar"]
+    month = datetime.now(TZ).strftime("%Y-%m")
+    L = cfg.get("limits", {})
+    if con is None:
+        return ["💶 Kosten: noch keine Daten"]
+    with con:
+        rows = con.execute("SELECT client, COUNT(*), COALESCE(SUM(cost_eur),0) FROM usage_v2 WHERE day>=? "
+                           "GROUP BY client ORDER BY 3 DESC", (since_day,)).fetchall()
+        mcost = con.execute("SELECT COALESCE(SUM(cost_eur),0) FROM usage_v2 WHERE month=?", (month,)).fetchone()[0]
+        peak = con.execute("SELECT day, SUM(cost_eur) s FROM usage_v2 WHERE day>=? GROUP BY day ORDER BY s DESC LIMIT 1",
+                           (since_day,)).fetchone()
+    week = sum(r[2] for r in rows)
+    out.append(f"💶 Kosten Woche {eur(week)} · Monat {eur(mcost)} von {L.get('budget_eur_per_month', 0):.0f} €")
+    if rows:
+        out.append("   " + " · ".join(f"{c} {n}× {eur(v)}" for c, n, v in rows))
+    if peak and peak[1]:
+        out.append(f"   teuerster Tag {peak[0][5:]}: {eur(peak[1])}")
+    ev = collections.Counter()
+    for e in jsonl(cfg.get("audit_path", ""), since_ts):
+        k = e.get("event")
+        if k == "blocked":
+            ev["blockiert:" + str(e.get("kind", "?"))] += 1
+        elif k == "auth_fail" and not e.get("anonymous"):
+            ev["Auth-Fehler"] += 1
+        elif k in ("upstream_error", "upstream_status", "moderation_error"):
+            ev["Upstream-Fehler"] += 1
+        elif k == "rate_limited":
+            ev["Rate-Limit"] += 1
+    if ev:
+        out.append("   llmproxy: " + ", ".join(f"{k} {v}" for k, v in sorted(ev.items())))
+    return out
+
+
+def section_bilder(since_day):
+    """2026-11-25 (fix-b8): Bildgenerierung (llmproxy-Ledger, Endpunkt "images"). Erfolg = outcome "ok"
+    (wie bei Chat/Audio/OCR); andere Ergebnisse zählen als fehlgeschlagen, ihre Kosten trotzdem mit."""
+    try:
+        with open(LLM_CFG, encoding="utf-8") as f:
+            cfg = json.load(f)
+        con = opendb(cfg["db_path"])
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+        return ["🖼️ Bilder: llmproxy-Daten nicht lesbar"]
+    if con is None:
+        return ["🖼️ Bilder: noch keine Daten"]
+    try:
+        n, kosten, fehl = con.execute(
+            "SELECT COUNT(*), COALESCE(SUM(cost_eur),0), "
+            "COALESCE(SUM(CASE WHEN outcome='ok' THEN 0 ELSE 1 END),0) "
+            "FROM usage_v2 WHERE day>=? AND endpoint='images'", (since_day,)).fetchone()
+    finally:
+        con.close()
+    if not n:
+        return ["🖼️ Bilder: keine"]
+    return [f"🖼️ Bilder {n - fehl}× {eur(kosten)}" + (f" ({fehl} fehlgeschlagen)" if fehl else "")]
+
+
+def section_nutzung(since_ts):
+    parts = []
+    for name, path in AUDITS.items():
+        c = collections.Counter(e.get("event") for e in jsonl(path, since_ts))
+        if name == "sandbox":
+            s = f"Sandbox {c['exec']} Befehle"
+            if c["blocked"]:
+                s += f" ({c['blocked']} blockiert)"
+        elif name == "web":
+            s = f"Web {c['fetch'] + c['search']} Abrufe"
+            if c["fetch_denied"]:
+                s += f" ({c['fetch_denied']} abgelehnt)"
+        else:
+            s = f"Sprache {c['transcribed']}×"
+            if c["error"]:
+                s += f" ({c['error']} Fehler)"
+        parts.append(s)
+    return ["🧰 " + " · ".join(parts)]
+
+
+# 2026-11-25 (fix-b8): voice-bridge loggt "anruf_ende call=<id> sekunden=<n> turns=<n> … [ergebnis=<wort>
+# pin_fehler=<n> code_fehler=<n>]" (Funktion log: "<ereignis> k=v k=v"; ältere Zeilen ohne die neuen Felder),
+# Fehlversuche einzeln als "pin_falsch call=<id> …" / "code_falsch call=<id> …", Sperre "pin_sperre".
+def _positiv(v) -> bool:
+    return v.isascii() and v.isdigit() and int(v) > 0
+
+
+def section_telefon(since_iso):
+    journal = sh(["journalctl", "-u", "voice-bridge.service", "--since", since_iso, "-o", "cat", "--no-pager", "-q",
+                  "-g", "^(anruf_ende|pin_falsch|code_falsch|pin_sperre)( |$)"], 60)
+    anrufe = sek = sperren = 0
+    pin_calls, code_calls = set(), set()
+    ergebnis = collections.Counter()
+    for line in journal.splitlines():
+        teile = line.split()
+        if not teile:
+            continue
+        ev = teile[0]
+        kv = dict(t.partition("=")[::2] for t in teile[1:] if "=" in t)
+        call = kv.get("call", "?")
+        if ev == "anruf_ende":
+            anrufe += 1
+            v = kv.get("sekunden", "")
+            if v.isascii() and v.isdigit():
+                sek += min(int(v), 86400)
+            if _positiv(kv.get("pin_fehler", "")):
+                pin_calls.add(call if call != "?" else f"#{anrufe}")
+            if _positiv(kv.get("code_fehler", "")):
+                code_calls.add(call if call != "?" else f"#{anrufe}")
+            if "ergebnis" in kv:                      # ältere Zeilen ohne Feld: nicht mitzählen
+                e = kv["ergebnis"]
+                ergebnis[e if NAME_RE.fullmatch(e) else "?"] += 1
+        elif ev == "pin_falsch":
+            pin_calls.add(call)
+        elif ev == "code_falsch":
+            code_calls.add(call)
+        elif ev == "pin_sperre":
+            sperren += 1
+    if not anrufe and not pin_calls and not sperren:
+        return ["📞 Telefon: keine Anrufe"]
+    s = f"📞 Telefon {anrufe} Anruf{'e' if anrufe != 1 else ''}, " + (
+        f"{sek / 60:.1f} min" if sek < 600 else f"{round(sek / 60)} min")
+    if pin_calls:
+        s += f" · PIN-Fehler in {len(pin_calls)}"
+    if code_calls:
+        s += f" · Code-Fehler in {len(code_calls)}"
+    if sperren:
+        s += f" · ⚠️ Telefonzugang {sperren}× gesperrt"
+    out = [s]
+    if ergebnis:
+        out.append("   Ergebnis: " + ", ".join(f"{k} {v}" for k, v in ergebnis.most_common(6)))
+    return out
+
+
+# 2026-11-24 (Sicherheitsreview, M2): brain.db gehört hermes und kann jederzeit vom Agenten verändert
+# werden (Views statt Tabellen, Endlos-Abfragen, präparierte Seiten). Vorher öffnete root sie mit
+# immutable=1 — jeder SQLite-Parserfehler wäre Code als root gewesen. Jetzt läuft die Abfrage als
+# Eigentümer der Datei (setpriv, ohne Capabilities, mit Zeitlimit), wie im Backup; root liest nur JSON.
+BRAIN_QUERY = r'''
+import json, os, sqlite3, sys
+p, since = sys.argv[1], float(sys.argv[2])
+uri = f"file:{p}?mode=ro" if os.path.exists(p + "-shm") else f"file:{p}?mode=ro&immutable=1"
+con = sqlite3.connect(uri, uri=True, timeout=5)
+one = lambda q, *a: con.execute(q, a).fetchone()[0]
+print(json.dumps({
+    "act": one("SELECT COUNT(*) FROM memories WHERE status='active'"),
+    "new": one("SELECT COUNT(*) FROM memories WHERE created>=?", since),
+    "diary": one("SELECT COUNT(*) FROM diary WHERE created>=?", since),
+    "pend": one("SELECT COUNT(*) FROM episodes WHERE consolidated=0"),
+    "sleeps": [r[0] for r in con.execute(
+        "SELECT detail FROM audit WHERE action='sleep' AND ts>=? ORDER BY ts LIMIT 100", (since,))],
+}))
+'''
+
+
+# 2026-11-25 (fix-b8): Gedächtnis-Rückblick — neue aktive Erinnerungen der Woche (wichtigste zuerst) und
+# Änderungen laut history (Schema: brain_store.py). Text im Kind schon auf 300 Zeichen gekürzt.
+BRAIN_RUECKBLICK = r'''
+import json, os, sqlite3, sys
+p, since, lim = sys.argv[1], float(sys.argv[2]), int(sys.argv[3])
+uri = f"file:{p}?mode=ro" if os.path.exists(p + "-shm") else f"file:{p}?mode=ro&immutable=1"
+con = sqlite3.connect(uri, uri=True, timeout=5)
+one = lambda q, *a: con.execute(q, a).fetchone()[0]
+neu = " FROM memories WHERE status='active' AND created>=?"
+hist = "SELECT COUNT(*) FROM history WHERE action=? AND ts>=?"
+print(json.dumps({
+    "n": one("SELECT COUNT(*)" + neu, since),
+    "liste": [list(r) for r in con.execute(
+        "SELECT id, kind, importance, substr(CAST(text AS TEXT), 1, 300)" + neu
+        + " ORDER BY importance DESC, created DESC, id DESC LIMIT ?", (since, lim))],
+    "ersetzt": one(hist, "superseded", since),
+    "geaendert": one(hist, "update", since),
+    "vergessen": one(hist, "archived", since),
+    "verblasst": one(hist + " AND reason LIKE 'verblasst%'", "archived", since),
+}, ensure_ascii=True))
+'''
+
+
+def als_eigentuemer(script: str, *args: str, max_out: int):
+    """Python-Schnipsel gegen brain.db als Eigentümer der Datei (setpriv, ohne Capabilities, Zeitlimit),
+    Ausgabe begrenzt, Ergebnis muss ein JSON-Objekt sein. None = keine DB."""
+    try:
+        st = os.lstat(BRAIN_DB)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("keine reguläre Datei")
+    rc, out, err = run_begrenzt(["setpriv", f"--reuid={st.st_uid}", f"--regid={st.st_gid}", "--clear-groups",
+                                 "--no-new-privs", "--inh-caps=-all", "--bounding-set=-all", "--",
+                                 "env", "-i", "PATH=/usr/bin", "HOME=/", "timeout", "60",
+                                 "python3", "-I", "-c", script, BRAIN_DB, *args], max_out, 90)
+    if rc != 0:
+        raise RuntimeError((err.decode("utf-8", "replace").strip()[-160:] or f"rc={rc}"))
+    d = json.loads(out.decode("utf-8"))
+    if not isinstance(d, dict):
+        raise ValueError("kein JSON-Objekt")
+    return d
+
+
+def brain_stats(since_ts):
+    """Zähler aus brain.db, gelesen als Eigentümer der Datei. None = keine DB."""
+    d = als_eigentuemer(BRAIN_QUERY, str(since_ts), max_out=1_000_000)
+    if d is None:
+        return None
+    for k in ("act", "new", "diary", "pend"):
+        if not isinstance(d.get(k), int):
+            raise ValueError(f"{k} ungültig")
+    sl = d.get("sleeps")
+    d["sleeps"] = [x for x in (sl if isinstance(sl, list) else []) if isinstance(x, str)][:100]
+    return d
+
+
+def brain_rueckblick(since_ts):
+    """2026-11-25 (fix-b8): Rückblick-Daten, geprüft. None = keine DB."""
+    d = als_eigentuemer(BRAIN_RUECKBLICK, str(since_ts), str(RUECKBLICK_MAX), max_out=256 * 1024)
+    if d is None:
+        return None
+    for k in ("n", "ersetzt", "geaendert", "vergessen", "verblasst"):
+        if not (isinstance(d.get(k), int) and not isinstance(d.get(k), bool) and d[k] >= 0):
+            raise ValueError(f"{k} ungültig")
+    liste = d.get("liste")
+    if not isinstance(liste, list):
+        raise ValueError("liste ungültig")
+    eintraege = []
+    for r in liste[:RUECKBLICK_MAX]:
+        if not (isinstance(r, list) and len(r) == 4):
+            raise ValueError("Eintrag ungültig")
+        mid, kind, imp, text = r
+        if not (isinstance(mid, int) and not isinstance(mid, bool) and mid > 0 and isinstance(text, str)):
+            raise ValueError("Eintrag ungültig")
+        kind = kind if isinstance(kind, str) and re.fullmatch(r"[a-z_]{1,20}", kind) else "?"
+        imp = imp if isinstance(imp, int) and not isinstance(imp, bool) and 1 <= imp <= 5 else "?"
+        eintraege.append((mid, kind, imp, einzeilig(text, 90)))
+    d["liste"] = eintraege
+    return d
+
+
+def rueckblick_text(d, start, now) -> str | None:
+    """Eigene Nachricht (der Hauptbericht hat dafür keinen Platz). None = nichts Neues."""
+    if not d or not (d["n"] or d["ersetzt"] or d["geaendert"] or d["vergessen"]):
+        return None
+    lines = [f"🧠 Gedächtnis-Rückblick {start:%d.%m.}–{now:%d.%m.}: "
+             + (f"{d['n']} neue Erinnerung{'en' if d['n'] != 1 else ''}" if d["n"] else "keine neuen Erinnerungen")]
+    lines += [f"#{mid} [{kind}, {imp}] {text}" for mid, kind, imp, text in d["liste"]]
+    if d["n"] > len(d["liste"]):
+        lines.append(f"… und {d['n'] - len(d['liste'])} weitere (/erinnerungen 30)")
+    woche = [f"berichtigt {d['ersetzt']}"]
+    if d["geaendert"]:
+        woche.append(f"geändert {d['geaendert']}")
+    woche.append(f"vergessen {d['vergessen']}" + (f" (davon verblasst {d['verblasst']})" if d["verblasst"] else ""))
+    lines.append("Woche: " + ", ".join(woche))
+    lines.append("Vergessen: /vergiss <id>")
+    text = "\n".join(lines)
+    return text if len(text) <= MAX_LEN else text[:MAX_LEN - 2] + " …"
+
+
+def section_gedaechtnis(since_ts):
+    try:
+        d = brain_stats(since_ts)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as e:
+        return [f"🧠 Gedächtnis: nicht lesbar ({type(e).__name__})"]
+    if d is None:
+        return ["🧠 Gedächtnis: noch leer"]
+    act, new, diary, pend, sleeps = d["act"], d["new"], d["diary"], d["pend"], d["sleeps"]
+    agg = collections.Counter()
+    errs = 0
+    for d in sleeps:
+        try:
+            r = json.loads(d)
+        except (TypeError, ValueError):
+            continue
+        for k in ("neu", "bestaetigt", "aktualisiert", "widerspruch", "verblasst", "abgelehnt"):
+            agg[k] += int(r.get(k, 0) or 0)
+        errs += len(r.get("fehler") or [])
+    out = [f"🧠 Gedächtnis {act} Fakten (+{new}), {diary} Tagebuchtage, {len(sleeps)}/7 Nächte"]
+    det = ", ".join(f"{k} {v}" for k, v in agg.items() if v)
+    if det or errs or pend > 50:
+        out.append("   " + ", ".join(x for x in [det, f"Fehler {errs}" if errs else "",
+                                                  f"{pend} Episoden offen" if pend > 50 else ""] if x))
+    return out
+
+
+def unit_prop(u, p):
+    return sh(["systemctl", "show", "-P", p, u]).strip()
+
+
+def section_system(since_iso):
+    out = []
+    down = [u for u in UNITS if unit_prop(u, "ActiveState") not in ("active", "")]
+    restarts = collections.Counter()
+    for line in sh(["journalctl", "--since", since_iso, "-o", "cat", "--no-pager", "-q",
+                    "-g", "Scheduled restart job"], 60).splitlines():
+        for u in UNITS:
+            if line.startswith(u + ".service"):
+                restarts[u] += 1
+    oom = len(sh(["journalctl", "-k", "--since", since_iso, "-o", "cat", "--no-pager", "-q",
+                  "-g", "Out of memory|oom-kill"], 60).splitlines())
+    hc_fail = collections.Counter()
+    for line in sh(["journalctl", "-u", "privatius-healthcheck.service", "--since", since_iso, "-o", "cat",
+                    "--no-pager", "-q"], 60).splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        for k in (e.get("fail") or {}):
+            hc_fail[k] += 1
+    s = "⚙️ Dienste: " + ("alle laufen" if not down else "NICHT aktiv: " + ", ".join(down))
+    if restarts:
+        s += " · Neustarts " + ", ".join(f"{u} {n}" for u, n in restarts.items())
+    if oom:
+        s += f" · OOM {oom}×"
+    out.append(s)
+    if hc_fail:
+        out.append("   Healthcheck-Störungen (5-min-Läufe): " +
+                   ", ".join(f"{k} {n}" for k, n in hc_fail.most_common(5)))
+    mi = {}
+    with open("/proc/meminfo") as f:
+        for line in f:
+            k, v = line.split(":", 1)
+            mi[k] = int(v.split()[0])
+    du = shutil.disk_usage("/")
+    peaks = []
+    for u in MEM_UNITS:
+        v = unit_prop(u if "@" in u else u + ".service", "MemoryPeak")
+        if v.isdigit():
+            peaks.append(f"{u.split('.')[0].replace('-gateway', '').replace('user@1001', 'sandbox')} {int(v) >> 20}M")
+    up = float(open("/proc/uptime").read().split()[0]) / 86400
+    out.append(f"💾 RAM frei {mi['MemAvailable'] * 100 // mi['MemTotal']}%, Swap {(mi['SwapTotal'] - mi['SwapFree']) >> 10}M, "
+               f"Platte {du.used * 100 // du.total}% · Uptime " + (f"{up:.0f} T" if up >= 1 else f"{up * 24:.0f} h"))
+    if peaks:
+        out.append("   Spitze: " + ", ".join(peaks))
+    return out
+
+
+def section_sicherheit(since_iso, since_ts):
+    out = []
+    aide = "?"
+    for line in sh(["journalctl", "-u", "aide-check.service", "--since", since_iso, "-o", "cat", "--no-pager", "-q"]).splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        ev = e.get("event")
+        if ev == "clean":
+            aide = "sauber"
+        elif ev == "baseline":
+            aide = "Baseline neu"
+        elif ev:
+            aide = f"⚠️ {ev}"
+    try:
+        alerts = len(json.loads(sh(["cscli", "alerts", "list", "--since", f"{DAYS * 24}h", "-o", "json"]) or "[]") or [])
+        bans = len(json.loads(sh(["cscli", "decisions", "list", "-o", "json"]) or "[]") or [])
+        cs = f"CrowdSec {alerts} Alarme, {bans} Sperren aktiv"
+    except ValueError:
+        cs = "CrowdSec ?"
+    logins = len(sh(["journalctl", "-u", "sshd", "--since", since_iso, "-o", "cat", "--no-pager", "-q",
+                     "-g", "^Accepted "], 60).splitlines())
+    out.append(f"🛡️ AIDE {aide} · {cs} · SSH-Logins {logins}")
+    # Updates (Pakete mit Installationszeit in der Woche) + Kernel-Neustart nötig?
+    pk = [l.split(" ", 1)[1] for l in sh(["rpm", "-qa", "--qf", "%{INSTALLTIME} %{NAME}\n"]).splitlines()
+          if l.split(" ", 1)[0].isdigit() and int(l.split(" ", 1)[0]) >= since_ts]
+    newest = sh(["rpm", "-q", "--last", "kernel-core"]).split("\n")[0].split(" ")[0].replace("kernel-core-", "")
+    reboot = newest and newest != os.uname().release
+    s = f"📦 Updates {len(pk)} Pakete"
+    if pk:
+        s += " (" + ", ".join(sorted(set(pk))[:6]) + (" …" if len(set(pk)) > 6 else "") + ")"
+    if reboot:
+        s += f" · ⚠️ Neustart für Kernel {newest} nötig"
+    out.append(s)
+    return out
+
+
+# --- 2026-11-25 (fix-b8): Platz, Guard, Sicherheitsereignisse --------------------------------------------
+def groesse(kib) -> str:
+    if kib >= 1 << 20:
+        return f"{kib / (1 << 20):.1f} GiB"
+    if kib >= 1024:
+        return f"{kib / 1024:.0f} MiB"
+    return f"{int(kib)} KiB"
+
+
+def section_platz(now_ts):
+    """Platz von hermes laut Quota-Status (root-Timer, stündlich)."""
+    try:
+        q = json.loads(lies_klein(QUOTA_STATUS))
+    except FileNotFoundError:
+        return ["🗄️ Platz hermes: kein Quota-Status"]
+    except (OSError, ValueError) as e:
+        return [f"🗄️ Platz hermes: Quota-Status nicht lesbar ({type(e).__name__})"]
+    if not isinstance(q, dict):
+        return ["🗄️ Platz hermes: Quota-Status ungültig"]
+    if q.get("aktiv") is not True:
+        return ["🗄️ Platz hermes: Quota aus"]
+    used, lim = q.get("benutzt_kib"), q.get("grenze_kib")
+    files, flim = q.get("dateien"), q.get("dateigrenze")
+    fehler = q.get("fehler")
+    if not ist_zahl(used):
+        s = "🗄️ Platz hermes: keine Belegung im Status"
+    else:
+        s = f"🗄️ Platz hermes {groesse(used)}"
+        if ist_zahl(lim) and lim > 0:
+            pct = q.get("prozent")
+            pct = pct if ist_zahl(pct) else used * 100 / lim
+            s += f" von {groesse(lim)} ({pct:.0f}%{' ⚠️' if pct >= 80 else ''})"
+        else:
+            s += ", keine Grenze"
+        if ist_zahl(flim) and flim > 0 and ist_zahl(files):
+            fp = files * 100 / flim
+            s += f" · Dateien {fp:.0f}%{' ⚠️' if fp >= 80 else ''}"
+    if fehler:
+        s += f" · Fehler: {einzeilig(fehler, 60)}"
+    zeit = q.get("zeit")
+    alter = now_ts - zeit if ist_zahl(zeit) else None
+    if alter is None or alter > 3 * 3600:
+        s += " · Status veraltet" + (f" ({alter / 3600:.0f} h)" if alter is not None else "")
+    return [s]
+
+
+GUARD_ZEILE = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) (.*)")
+
+
+def _name(s: str):
+    s = s.strip()
+    return s if NAME_RE.fullmatch(s) else None
+
+
+def _top(c: collections.Counter, n: int = 3) -> str:
+    gueltig = [(k, v) for k, v in c.most_common() if k][:n]
+    return " (" + ", ".join(f"{k} {v}" for k, v in gueltig) + ")" if gueltig else ""
+
+
+def section_guard(since_ts):
+    """Guard-Woche aus guard-audit.log. Zeilen "<Ortszeit> <Meldung>": tool <name> (jeder Aufruf),
+    CONFIRM <name>, BLOCK unbekannt <name>, BREMSE <name> <n>/<fenster>, BREMSE-NOTAUS <name>, RUHE <name>;
+    übrige "BLOCK …" (Präfix, ohne Mensch, Cron, Guard-Fehler) zählen als "sonstige"."""
+    try:
+        data, gekuerzt = lies_ende_sicher(GUARD_LOG, HERMES_DIR, GUARD_MAX)
+    except FileNotFoundError:
+        return ["🚦 Guard: noch kein Audit-Log"]
+    except (OSError, ValueError) as e:
+        return [f"🚦 Guard: Audit-Log nicht lesbar ({type(e).__name__})"]
+    ab = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(since_ts))   # der Guard schreibt Ortszeit
+    ab_b = ab.encode()
+    c, unbekannt, bremse = collections.Counter(), collections.Counter(), collections.Counter()
+    erste, pos = None, 0
+    while pos < len(data):                          # nur \n trennt (keine Zeilen aus U+2028 & Co.)
+        nl = data.find(b"\n", pos)
+        nl = len(data) if nl < 0 else nl
+        raw, pos = data[pos:nl], nl + 1
+        if erste and raw[:19] < ab_b:               # schneller Vorfilter (Zeitstempel vorn, ASCII)
+            continue
+        m = GUARD_ZEILE.fullmatch(raw.decode("utf-8", "replace").rstrip("\r"))
+        if not m:
+            continue
+        erste = erste or m.group(1)
+        if m.group(1) < ab:
+            continue
+        msg = m.group(2)
+        if msg.startswith("tool "):
+            c["tool"] += 1
+        elif msg.startswith("CONFIRM "):
+            c["confirm"] += 1
+        elif msg.startswith("BLOCK unbekannt "):
+            c["unbekannt"] += 1
+            unbekannt[_name(msg[16:])] += 1
+        elif msg.startswith("BREMSE-NOTAUS "):
+            c["bremse_notaus"] += 1
+        elif msg.startswith("BREMSE "):
+            c["bremse"] += 1
+            bremse[_name(msg[7:].split(" ", 1)[0])] += 1
+        elif msg.startswith("RUHE ") and msg != "RUHE angefordert":     # /ruhe selbst ist keine Sperre
+            c["ruhe"] += 1
+        elif msg.startswith("BLOCK "):
+            c["block"] += 1                             # gesperrter Präfix, ohne Mensch, Cron, Guard-Fehler
+    sperren = []
+    if c["unbekannt"]:
+        sperren.append(f"unbekannt {c['unbekannt']}{_top(unbekannt)}")
+    if c["bremse"]:
+        sperren.append(f"BREMSE {c['bremse']}{_top(bremse)}")
+    if c["bremse_notaus"]:
+        sperren.append(f"⚠️ BREMSE-NOTAUS {c['bremse_notaus']}")
+    if c["ruhe"]:
+        sperren.append(f"RUHE {c['ruhe']}")
+    if c["block"]:
+        sperren.append(f"sonstige {c['block']}")
+    s = (f"🚦 Guard {c['tool']} Aufrufe, {c['confirm']} Rückfragen · "
+         + ("gesperrt: " + ", ".join(sperren) if sperren else "keine Sperren"))
+    if gekuerzt and erste and erste > ab:
+        s += " (Log > 32 MB, Woche unvollständig)"
+    return [s]
+
+
+NOTAUS_AKTIV = re.compile(r"NOTAUS aktiv \((.*)\)")
+
+
+def section_ereignisse(since_iso):
+    """NOTAUS-Auslösungen (davon Köder-Alarme) laut Journal, Ruhemodus und NOTAUS jetzt."""
+    notaus = koeder = 0
+    for line in sh(["journalctl", "-t", "privatius-notaus", "--since", since_iso, "-o", "cat", "--no-pager", "-q"],
+                   60).splitlines():
+        m = NOTAUS_AKTIV.search(line)
+        if m:
+            notaus += 1
+            if m.group(1).strip().casefold().startswith(("köder-alarm", "koeder-alarm")):
+                koeder += 1
+    s = f"🚨 NOTAUS {notaus}×" + (f" (davon ⚠️ Köder-Alarm {koeder})" if koeder else "")
+    try:
+        os.stat(RUHEMODUS)
+        s += " · ⚠️ Ruhemodus AN"
+    except FileNotFoundError:
+        s += " · Ruhemodus aus"
+    except OSError:
+        s += " · Ruhemodus ?"
+    if os.path.exists(KILLSWITCH):
+        s += " · ⚠️ NOTAUS jetzt aktiv"
+    return [s]
+
+
+def kuerzen(lines: list) -> str:
+    """2026-11-25 (fix-b8): Zu lang -> erst eingerückte Detailzeilen von hinten weglassen, dann hart kürzen."""
+    lines = list(lines)
+    text = "\n".join(lines)
+    i = len(lines) - 1
+    while len(text) > MAX_LEN and i > 0:
+        if lines[i].startswith("   "):
+            del lines[i]
+            text = "\n".join(lines)
+        i -= 1
+    if len(text) > MAX_LEN:
+        text = text[:MAX_LEN - 2] + " …"
+    return text
+
+
+def zeitraum():
+    now = datetime.now(TZ)
+    start = now - timedelta(days=DAYS)
+    return now, start
+
+
+def build() -> tuple[str, str]:
+    now, start = zeitraum()
+    since_ts, since_iso, since_day = start.timestamp(), start.strftime("%Y-%m-%d %H:%M:%S %z"), (now - timedelta(days=DAYS - 1)).date().isoformat()
+    lines = [f"🗓️ Wochenbericht {start:%d.%m.}–{now:%d.%m.%Y}"]
+    level = "info"
+    for fn, args in ((section_kosten, (since_day, since_ts)), (section_bilder, (since_day,)),
+                     (section_nutzung, (since_ts,)), (section_telefon, (since_iso,)),
+                     (section_gedaechtnis, (since_ts,)), (section_guard, (since_ts,)),
+                     (section_system, (since_iso,)), (section_platz, (now.timestamp(),)),
+                     (section_sicherheit, (since_iso, since_ts)), (section_ereignisse, (since_iso,))):
+        try:
+            lines += fn(*args)
+        except Exception as e:  # ein kaputter Abschnitt darf den Bericht nicht verhindern
+            lines.append(f"({fn.__name__}: {type(e).__name__})")
+    text = kuerzen(lines)
+    if "⚠️" in text or "NICHT aktiv" in text:
+        level = "warn"
+    return text, level
+
+
+def build_rueckblick() -> tuple[str | None, str | None]:
+    """2026-11-25 (fix-b8): (Text der Rückblick-Nachricht oder None, Fehlerzeile für den Hauptbericht oder None)."""
+    now, start = zeitraum()
+    try:
+        return rueckblick_text(brain_rueckblick(start.timestamp()), start, now), None
+    except Exception as e:  # wie die Abschnitte: Fehler nur als Zeile, nie Abbruch
+        return None, f"🧠 Rückblick: nicht lesbar ({type(e).__name__})"
+
+
+def senden(text: str, level: str) -> int:
+    r = subprocess.run([NOTIFY, "-l", level], input=text, text=True, capture_output=True, timeout=60)
+    print(json.dumps({"event": "sent" if r.returncode == 0 else "send_failed", "rc": r.returncode, "len": len(text)}))
+    return r.returncode
+
+
+def main() -> int:
+    rb, rb_fehler = build_rueckblick()
+    text, level = build()
+    if rb_fehler:
+        text = kuerzen(text.split("\n") + [rb_fehler])
+    if "--dry-run" in sys.argv:
+        print(text)
+        print(f"\n[{len(text)} Zeichen, level {level}]")
+        if rb:
+            print("\n" + rb)
+            print(f"\n[{len(rb)} Zeichen, level info]")
+        return 0
+    rc = senden(text, level)
+    if rb:
+        senden(rb, "info")                      # Rückblick ist Zusatz: sein Fehler ändert den Exit-Code nicht
+    return 0 if rc in (0, 2) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

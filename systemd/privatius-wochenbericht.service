@@ -1,0 +1,36 @@
+[Unit]
+Description=privatius Wochenbericht per Signal
+After=signal-broker.socket llmproxy.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/privatius-wochenbericht
+# root nur lesend: braucht Journal, fremde Audit-Dateien, cscli, rpm
+ProtectSystem=strict
+ProtectHome=read-only
+# sqlite-Leser brauchen Schreibzugriff auf vorhandene -shm-Dateien (werden nie neu angelegt)
+ReadWritePaths=-/var/lib/llmproxy -/home/hermes/.hermes/memory
+ReadWritePaths=-/var/lib/crowdsec/data
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=no
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# CAP_SETUID/CAP_SETGID: brain.db wird per setpriv als hermes gelesen, nicht als root (2026-11-24)
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=256M
+TimeoutStartSec=5min

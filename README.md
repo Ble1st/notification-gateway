@@ -10,6 +10,8 @@ notify-Client und der inhaltsfreie Alarm-Rückfallkanal.
   festen Empfänger", Spool, Alarm-Quarantäne) + `alarm-fallback.json.example`
 - `opt/privatius/signal-rpc-filter/` — `signal_rpc_filter.py` (Filter vor der
   signal-cli JSON-RPC) + `signal-rpc-filter.json.example`
+- `sbin/privatius-wochenbericht` — Wochenbericht per Signal (+ `systemd/privatius-wochenbericht.service`, `systemd/timers/`)
+- `sbin/privatius-signal-setpin` — Signal-PIN setzen
 - `sbin/notify` — Client für signal-broker (Ziel: `/usr/local/bin/notify`)
 - `sbin/privatius-alarm-fallback` — zweiter, inhaltsfreier Alarmkanal per ntfy
 - `systemd/` — Units: `signal-broker`, `signal-rpc-filter`, `signal-cli-daemon`,

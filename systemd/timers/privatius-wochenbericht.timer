@@ -1,0 +1,10 @@
+[Unit]
+Description=privatius Wochenbericht (So 18:00 Berlin)
+
+[Timer]
+OnCalendar=Sun *-*-* 18:00:00 Europe/Berlin
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target
