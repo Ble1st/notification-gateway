@@ -205,8 +205,10 @@ def main():
         llm_cfg = os.path.join(tmp, "llmproxy.json")
         with open(llm_cfg, "w") as f:
             json.dump(cfg, f)
+        import shlex
+        cmd = shlex.split(os.environ.get("LLMPROXY_CMD") or f"{sys.executable} -I -B {LLMPROXY}")
         procs.append(subprocess.Popen(
-            [sys.executable, "-I", "-B", LLMPROXY],
+            cmd,
             env=dict(os.environ, LLMPROXY_CONFIG=llm_cfg, LLMPROXY_SECRETS_DIR=sec),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
