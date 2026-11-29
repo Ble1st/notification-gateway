@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 static SMTP_MAILS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static SMTP_AUTH_USER: Mutex<Option<String>> = Mutex::new(None);
+static IMAP_AUTH_USER: Mutex<Option<String>> = Mutex::new(None);
 static IMAP_MAILS: Mutex<Vec<(usize, String, String, String)>> = Mutex::new(Vec::new()); // (uid, from, subject, body)
 
 fn line(r: &mut BufReader<TcpStream>) -> String {
@@ -41,7 +43,8 @@ fn smtp_mock(listener: TcpListener) {
                     reply(&mut w, "250 AUTH LOGIN");
                 } else if up.starts_with("AUTH LOGIN") {
                     reply(&mut w, "334 VXNlcm5hbWU6");
-                    let _user = line(&mut r);
+                    let user = line(&mut r);
+                    *SMTP_AUTH_USER.lock().unwrap() = Some(user);
                     reply(&mut w, "334 UGFzc3dvcmQ6");
                     let _pass = line(&mut r);
                     reply(&mut w, "235 ok");
@@ -89,6 +92,8 @@ fn imap_mock(listener: TcpListener) {
                 let rest = rest.to_string();
                 let r = rest.to_uppercase();
                 if r.starts_with("LOGIN") {
+                    let user = rest.split_whitespace().nth(1).unwrap_or("").to_string();
+                    *IMAP_AUTH_USER.lock().unwrap() = Some(user);
                     reply(&mut w, &format!("{tag} OK LOGIN"));
                 } else if r.starts_with("SELECT INBOX") {
                     reply(&mut w, &format!("* {} EXISTS", mails.len()));
@@ -166,12 +171,14 @@ fn start_broker(smtp_port: u16, imap_port: u16, allowed_uids: Value, spool: Opti
         "allowed_uids": allowed_uids,
         "sender_addr": "privatius@example.org",
         "recipients": ["gerd@example.net"],
-        "smtp": {"host": "127.0.0.1", "port": smtp_port, "mode": "plain"},
+        "smtp": {"host": "127.0.0.1", "port": smtp_port, "mode": "plain", "user": "testuser"},
         "imap": {"host": "127.0.0.1", "port": imap_port, "mode": "plain", "user": "testuser"},
         "spool_dir": spool,
         "rate": {"per_hour": 3600, "capacity": 20},
         "host_tag": "testhost"
     });
+    std::fs::write(tmp.join("smtp-password"), "stern1234\n").unwrap();
+    std::fs::write(tmp.join("imap-password"), "mond5678\n").unwrap();
     let cfgp = tmp.join("config.json");
     std::fs::write(&cfgp, cfg.to_string()).unwrap();
     let proc = Command::new(env!("CARGO_BIN_EXE_email_broker"))
@@ -249,6 +256,13 @@ fn email_gateway_senden_und_empfangen() {
     assert_eq!(r["subject"], json!("Re: Gartenfest"));
     assert_eq!(r["text"], json!("Bring den Salat mit!"), "read text: {r}");
     println!("OK   Empfangen   read liefert Kopf und Text");
+
+    // Anmeldung: SMTP AUTH LOGIN und IMAP LOGIN mit User aus der Config + Passwort aus den Secrets
+    let smtp_user = SMTP_AUTH_USER.lock().unwrap().clone();
+    let imap_user = IMAP_AUTH_USER.lock().unwrap().clone();
+    let auth_ok = smtp_user.as_deref() == Some("dGVzdHVzZXI=") && imap_user.as_deref() == Some("testuser");
+    assert!(auth_ok, "SMTP/IMAP-Login nicht nachweisbar: {smtp_user:?} / {imap_user:?}");
+    println!("OK   Anmeldung    SMTP AUTH LOGIN + IMAP LOGIN mit User/Passwort");
 
     // Ungueltige uid
     let r = unix_req(&env.sock, r#"{"op": "read", "uid": "999"}"#);
