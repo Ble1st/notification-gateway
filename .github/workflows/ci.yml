@@ -1,0 +1,40 @@
+# CI für notification-gateway — cargo build (release) + lib-Tests plus die
+# Python-Integrationstests gegen Mock-Instanzen (nur Loopback, nur stdlib).
+# tests/integration_llm.py bleibt AUSSEN vor: es braucht ein llmproxy-Binary aus
+# einem anderen Repo (LLMPROXY-Pfad) und ist kein Selbsttest dieses Gateways.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build (release, locked)
+        run: cargo build --release --locked
+
+      - name: "Lib-Tests (nwg: strict_json, redact, koeder, unix)"
+        run: cargo test --lib --locked
+
+      - name: "Integrationstest email-gateway (20 Checks, Mock-broker/SMTP/Feed)"
+        run: python3 tests/integration_email.py
+
+      - name: Smoke-Test signal-rpc-filter
+        run: python3 tests/smoke_rpc_filter.py target/release/signal-rpc-filter
+
+      - name: Rustdoc (Schnittstellen-Doku bauen)
+        run: cargo doc --no-deps
