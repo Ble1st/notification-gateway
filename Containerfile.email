@@ -1,0 +1,16 @@
+# email_broker 1.0 (Rust) — Senden an feste Empfaenger + read-only IMAP
+# Build: podman build -f Containerfile.email -t localhost/email-broker:1.0 .
+FROM rust:1.83-slim-bookworm AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+RUN cargo build --release --locked && cp target/release/email_broker /usr/local/bin/
+
+FROM debian:bookworm-slim
+RUN groupadd -g 1000 emailgw && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin emailgw \
+    && mkdir -p /etc/privatius /var/lib/email-broker /run/sockets \
+    && chown -R emailgw:emailgw /var/lib/email-broker /run/sockets
+COPY --from=build /usr/local/bin/email_broker /usr/local/bin/email_broker
+USER 1000:1000
+VOLUME ["/var/lib/email-broker"]
+CMD ["/usr/local/bin/email_broker"]

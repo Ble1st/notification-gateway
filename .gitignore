@@ -3,3 +3,4 @@ deploy/.env
 deploy/*.json
 deploy/state/
 deploy/run/
+/target

@@ -75,3 +75,25 @@ erhaelt der Daemon den Account per `-a $SIGNAL_ACCOUNT` aus der `.env`.
 Das verknuepfte Geraet nach Bedarf in der App wieder entfernen — Ablaufung
 (links die alte Session) uebernimmt der Server.
 
+
+## Email-Gateway (Rust, Senden + read-only Empfangen)
+
+`src/main.rs` = `email_broker` 1.0 — nach dem signal-broker-Muster:
+
+- **Senden**: `{"op":"send","text":"...","level":"info|warn|alarm","subject":"..."}` —
+  Empfänger stehen NUR in der Config (`recipients`), nie in der Anfrage.
+  SMTP-Relay mit STARTTLS/TLS (rustls, Mozilla-Roots), AUTH LOGIN, Dot-Stuffing,
+  Spool + Retry (7 Tage), Token-Bucket-Rate-Limit.
+- **Empfangen** (nur lesend): `{"op":"overview","limit":N}` und `{"op":"read","uid":N}` —
+  IMAP mit `BODY.PEEK` (kein \Seen, kein STORE/EXPUNGE), Anhänge werden nicht ausgeliefert.
+- **Auth**: SO_PEERCRED-uid gegen `allowed_uids` (Default: nur Hermes, uid 1000).
+- **Secrets**: `EMAIL_SECRETS_DIR` mit `smtp-password` / `imap-password`.
+- **Audit** (stderr): inhaltsfrei — nur uid, Level, Länge, Fehlerart.
+
+Tests: `cargo test --release --test email` — Mock-SMTP + Mock-IMAP, prueft
+Ping, feste Empfaenger (Nachweis im Mock), Spool-Bestätigung, overview, read
+(6 Checks, alles Rust, kein Python).
+
+Deploy: `Containerfile.email` + Compose-Service `email-broker` (Secrets aus
+`deploy/.env`, Egress ohne Squid: Host-nft-Allowlist — der Broker braucht nur
+SMTP:587 und IMAPS:993 des eigenen Providers).

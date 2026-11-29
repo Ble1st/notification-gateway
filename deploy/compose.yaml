@@ -67,3 +67,25 @@ services:
 # alle Prozesse als interner uid 1000 mit identischem Rootless-Mapping laufen.
 # Egress ohne Proxy/Squid: Host-nft-Allowlist pro uid des Compose-Users;
 # signal-cli braucht nur die Signal-Server.
+
+  email-broker:
+    build:
+      context: ..
+      dockerfile: Containerfile.email
+    image: localhost/email-broker:1.0
+    container_name: email-broker
+    restart: unless-stopped
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: .env
+    environment:
+      EMAIL_BROKER_CONFIG: /etc/privatius/email-broker.json
+      EMAIL_SECRETS_DIR: /run/secrets
+    volumes:
+      - ./email-broker.json:/etc/privatius/email-broker.json:ro
+      - ./state/email-broker:/var/lib/email-broker
+      - ./run/sockets:/run/sockets
+    tmpfs:
+      - /run/secrets:uid=1000,gid=1000,mode=0700
