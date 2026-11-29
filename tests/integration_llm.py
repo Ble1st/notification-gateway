@@ -18,6 +18,8 @@ Prueft die Kette End-to-End:
 
 Aufruf:  python3 tests/integration_llm.py
   LLMPROXY = Pfad zu llmproxy.py (Default: ../llm-gateway/opt/privatius/llmproxy/llmproxy.py)
+  LLMPROXY_CMD = kompletten llmproxy-Aufruf überschreiben (auch Rust-Binary)
+  SIGNAL_BROKER_CMD = kompletten signal-broker-Aufruf überschreiben (Rust-Binary)
 Exit 0 = ok, 1 = Fehlschlag.
 """
 import asyncio
@@ -26,6 +28,7 @@ import http.client
 import json
 import os
 import shutil
+import shlex
 import socket
 import subprocess
 import sys
@@ -175,9 +178,12 @@ def main():
                        "listen_socket": notify_sock, "spool_dir": None, "fallback_dir": None,
                        "send_timeout": 10, "retries": 2, "dedup_seconds": 0,
                        "account": None, "host_tag": "testhost"}, f)
+        broker_cmd = shlex.split(os.environ.get("SIGNAL_BROKER_CMD") or
+                                  f"{sys.executable} -I -B " +
+                                  os.path.join(REPO, "opt", "privatius", "signal-broker",
+                                               "signal_broker.py"))
         procs.append(subprocess.Popen(
-            [sys.executable, "-I", "-B", os.path.join(REPO, "opt", "privatius", "signal-broker",
-                                                      "signal_broker.py")],
+            broker_cmd,
             env=dict(os.environ, SIGNAL_BROKER_CONFIG=broker_cfg),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
 
@@ -205,7 +211,6 @@ def main():
         llm_cfg = os.path.join(tmp, "llmproxy.json")
         with open(llm_cfg, "w") as f:
             json.dump(cfg, f)
-        import shlex
         cmd = shlex.split(os.environ.get("LLMPROXY_CMD") or f"{sys.executable} -I -B {LLMPROXY}")
         procs.append(subprocess.Popen(
             cmd,

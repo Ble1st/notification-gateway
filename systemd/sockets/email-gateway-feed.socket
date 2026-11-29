@@ -1,0 +1,16 @@
+# Ziel: /etc/systemd/system/email-gateway-feed.socket
+# Read-only Lese-Feed fuer Hermes (eine Richtung, nur der Gateway schreibt).
+# LISTEN_FDNAMES=feed weist dem email-gateway den Socket zu.
+[Unit]
+Description=email-gateway Socket (Hermes-Lese-Feed)
+
+[Socket]
+ListenStream=/run/email-gateway/feed.sock
+SocketUser=root
+SocketGroup=hermes
+SocketMode=0660
+DirectoryMode=0755
+Accept=no
+
+[Install]
+WantedBy=sockets.target
