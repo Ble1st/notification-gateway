@@ -1,0 +1,15 @@
+# signal-cli 0.14.10 (Java 25) - Tarball via COPY (kein apt im Build)
+FROM docker.io/library/eclipse-temurin:25-jre-jammy
+
+COPY signal-cli.tar.gz /tmp/signal-cli.tar.gz
+RUN groupadd -g 1000 signal \
+    && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin signal \
+    && mkdir -p /var/lib/signal-cli/tmp /run/sockets /opt \
+    && chown -R signal:signal /var/lib/signal-cli /run/sockets \
+    && tar -xzf /tmp/signal-cli.tar.gz --strip-components=1 -C /opt \
+    && rm /tmp/signal-cli.tar.gz
+
+USER 1000:1000
+VOLUME ["/var/lib/signal-cli"]
+
+CMD ["/bin/sh", "-c", "exec java -Djava.io.tmpdir=/var/lib/signal-cli/tmp -cp '/opt/lib/*' org.asamk.signal.Main --config /var/lib/signal-cli -a \"$SIGNAL_ACCOUNT\" daemon --socket /run/sockets/signal-cli.sock --http 127.0.0.1:8086 --ignore-stories"]

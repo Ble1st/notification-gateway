@@ -1,0 +1,23 @@
+[Unit]
+Description=email-gateway (Rust) - Email-Kanal mit Signal-Freigabe
+
+[Container]
+ContainerName=email-gateway
+Image=localhost/notification-gateway-rust:1.2
+Pod=hermes-gateway.pod
+ReadOnly=true
+DropCapability=all
+PodmanArgs=--entrypoint /usr/local/bin/email-gateway --security-opt no-new-privileges=true
+Environment=EMAIL_GATEWAY_CFG=/etc/privatius/email-gateway.json
+Environment=CREDENTIALS_DIRECTORY=/run/secrets
+Volume=/srv/hermes-stack/email-gateway.json:/etc/privatius/email-gateway.json:ro
+Volume=/srv/hermes-stack/state/email-gateway:/var/lib/email-gateway
+Volume=/srv/hermes-stack/run/sockets:/run/sockets
+Volume=/srv/hermes-stack/secrets:/run/secrets:ro
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

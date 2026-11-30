@@ -1,0 +1,20 @@
+[Unit]
+Description=signal-rpc-filter (Rust) - Filter vor signal-cli HTTP
+
+[Container]
+ContainerName=signal-rpc-filter
+Image=localhost/notification-gateway-rust:1.2
+Pod=hermes-gateway.pod
+ReadOnly=true
+DropCapability=all
+PodmanArgs=--entrypoint /usr/local/bin/signal-rpc-filter --security-opt no-new-privileges=true
+Environment=SIGNAL_RPC_FILTER_CONFIG=/etc/privatius/signal-rpc-filter.json
+Volume=/srv/hermes-stack/signal-rpc-filter.json:/etc/privatius/signal-rpc-filter.json:ro
+Volume=/srv/hermes-stack/run/sockets:/run/sockets
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,19 @@
+# notification-gateway (Rust) v1.2.0 - Binaries aus src/, kein Python
+FROM rust:1-slim-bookworm AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+RUN cargo build --release --locked
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd -g 1000 sigbroker && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin sigbroker \
+ && mkdir -p /var/lib/signal-broker /etc/privatius /run/sockets
+COPY --from=build /src/target/release/signal-broker /usr/local/bin/
+COPY --from=build /src/target/release/signal-rpc-filter /usr/local/bin/
+COPY --from=build /src/target/release/email-gateway /usr/local/bin/
+COPY --from=build /src/target/release/notify /usr/local/bin/
+COPY --from=build /src/target/release/privatius-alarm-fallback /usr/local/bin/
+USER 1000:1000
+VOLUME ["/var/lib/signal-broker"]
+ENTRYPOINT ["/usr/local/bin/signal-broker"]

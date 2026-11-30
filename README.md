@@ -104,6 +104,29 @@ Konfiguration: `opt/privatius/email-gateway/email-gateway.json.example`
 
       python3 tests/integration_email.py [PFAD_ZUM_BINARY]
 
+## Rootless-Container (Podman-Quadlet, aktueller Betrieb auf privatius-aicore)
+
+Seit 2026-11-30 laufen alle Dienste als Quadlets im gemeinsamen Pod `hermes-gateway`
+(Pod-Definition im llm-gateway-Repo unter `deploy/quadlet/hermes-gateway.pod`), User `hermes`,
+Daten unter `/srv/hermes-stack`:
+
+- `deploy/quadlet/signal-cli.container` — Image `localhost/signal-cli:0.14`
+- `deploy/quadlet/signal-rpc-filter.container`, `signal-broker.container`,
+  `email-gateway.container` — ein gemeinsames Image `localhost/notification-gateway-rust:1.2`,
+  Binary per `--entrypoint` gewaehlt; `ReadOnly`, `DropCapability=all`, `no-new-privileges`
+- Ablage: `~hermes/.config/containers/systemd/`, dann `systemctl --user daemon-reload`
+
+Images bauen:
+
+    podman build -f Containerfile.rust -t localhost/notification-gateway-rust:1.2 .
+    # signal-cli 0.14.10 (Java 25) ohne Netz im Build: Tarball vorher als signal-cli.tar.gz ablegen
+    curl -fsSLo signal-cli.tar.gz https://github.com/AsamK/signal-cli/releases/download/v0.14.10/signal-cli-0.14.10.tar.gz
+    podman build -f Containerfile.signal-cli.fq -t localhost/signal-cli:0.14 .
+
+Fremde Prozesse koennen ueber `notify.sock` (signal-broker) Nachrichten an den festen
+Empfaenger schicken — u. a. nutzt der root-Dienst `privatius-seal` (privatius-hermes) das,
+um Einmal-Codes fuer `/weiter` (NOTAUS aufheben) zuzustellen, ohne dass Hermes sie sieht.
+
 ## Rootless-Container (Compose, signal-cli inklusive)
 
 - `Containerfile.signal-cli` — Image `localhost/signal-cli:0.14.2` (JRE 21,

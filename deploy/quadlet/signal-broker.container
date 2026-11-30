@@ -1,0 +1,22 @@
+[Unit]
+Description=signal-broker (Rust) - Nachrichten an festen Empfaenger
+
+[Container]
+ContainerName=signal-broker
+Image=localhost/notification-gateway-rust:1.2
+Pod=hermes-gateway.pod
+ReadOnly=true
+DropCapability=all
+Environment=SIGNAL_BROKER_CONFIG=/etc/privatius/signal-broker.json
+Volume=/srv/hermes-stack/signal-broker.json:/etc/privatius/signal-broker.json:ro
+Volume=/srv/hermes-stack/state/signal-broker:/var/lib/signal-broker
+Volume=/srv/hermes-stack/run/sockets:/run/sockets
+Volume=/srv/hermes-stack/run/privatius-alarm-fallback:/run/privatius-alarm-fallback
+PodmanArgs=--security-opt no-new-privileges=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
