@@ -13,12 +13,12 @@
 //!      |   "to","subject",     |  Freigabe-Anfrage (warn)   |                 |
 //!      |   "text"} ------>     | -------------------------> | ------------->  |
 //!      |                      |  Token T erzeugt,          |                 |
-//!      |  <- {"state":        |  Entwurf wartet            |   "JA T" /      |
-//!      |     "freigabe_       |                            |   "NEIN T"      |
+//!      |  <- {"state":        |  Entwurf wartet            |  /jaemail T /   |
+//!      |     "freigabe_       |                            |  /neinemail T   |
 //!      |     ausstehend"}     |                            |      |          |
 //!      |                      |  <-- Filter-Feed (receive) | <---------------|
 //!      |                      |      signal-rpc-filter-feed.sock             |
-//!      |                      |  SMTP-Versand nur bei "JA T"                 |
+//!      |                      |  SMTP-Versand nur bei "/jaemail T"           |
 //! ```
 //!
 //! * Client schickt eine JSON-Zeile an den Notify-Socket
@@ -28,14 +28,14 @@
 //!   Text (Geheimnis-Muster), erzeugt ein 6-Zeichen-Token und speichert den
 //!   Entwurf im Zustandsverzeichnis (`pending/<token>.json`).
 //! * Über den signal-broker geht eine Freigabe-Anfrage an die Signal-Nummer
-//!   des Besitzers: „E-Mail an {to} … antworte JA {token} oder NEIN {token}“.
+//!   des Besitzers: „E-Mail an {to} … antworte /jaemail {token} oder /neinemail {token}“.
 //! * Der Besitzer antwortet **per Signal**. Die Antwort läuft über signal-cli
 //!   → signal-rpc-filter (SSE) → Lese-Feed `signal-rpc-filter-feed.sock` als
 //!   JSON-RPC-Notification `{"jsonrpc":"2.0","method":"receive","params":{...}}`.
 //!   Der email-gateway ist Client dieses Feeds und wertet nur Umschläge von
 //!   `confirm_numbers` mit dem passenden Token aus.
-//! * „JA {token}“ → SMTP-Versand (lettre, STARTTLS/rustls) und Bestätigung
-//!   per Signal; „NEIN {token}“ → Entwurf verworfen. Nach `confirm_timeout_s`
+//! * „/jaemail {token}“ → SMTP-Versand (lettre, STARTTLS/rustls) und Bestätigung
+//!   per Signal; „/neinemail {token}“ → Entwurf verworfen. Nach `confirm_timeout_s`
 //!   läuft die Freigabe ab (Entwurf gelöscht, Signal-Hinweis).
 //!
 //! ## 2. Empfangen (IMAP) und Weitergabe an Signal
@@ -508,20 +508,46 @@ fn zustand_dir() -> PathBuf {
 // Signal-Freigabe: Auswertung des Filter-Feeds
 
 /// Freigabe-Antwort auswerten: → Some(true) genehmigt, Some(false) abgelehnt,
-/// None keine Freigabe-Antwort. Akzeptiert „JA {token}“ und „{token} JA“
-/// (Groß-/Kleinschreibung egal) bzw. NEIN/NO statt JA.
+/// None keine Freigabe-Antwort.
+///
+/// v1.2.2: nur noch die Befehle `/jaemail {token}` und `/neinemail {token}`
+/// (genau zwei Wörter, Groß-/Kleinschreibung egal). Vorher galt jede Nachricht
+/// mit einem 6-stelligen Hex-Wort als Freigabe, außer sie enthielt NEIN/NO/STOP.
+/// Als Slash-Befehl landet die Antwort außerdem nicht beim Sprachmodell, Hermes
+/// bestätigt sie nur (Befehle im privatius-guard).
 fn freigabe_auswerten(cfg: &Cfg, nummer: &str, text: &str) -> Option<(String, bool)> {
     if !cfg.confirm_numbers.iter().any(|n| n == nummer) {
         return None;
     }
-    let gros = text.to_uppercase();
-    for wort in gros.split_whitespace() {
-        if wort.len() == 6 && wort.chars().all(|c| c.is_ascii_hexdigit()) {
-            let genehmigt = gros.contains("NEIN") || gros.contains("NO ") || gros.contains("STOP");
-            return Some((wort.to_lowercase(), !genehmigt));
-        }
+    freigabe_befehl(text)
+}
+
+fn freigabe_befehl(text: &str) -> Option<(String, bool)> {
+    let mut w = text.split_whitespace();
+    let (befehl, token) = (w.next()?.to_lowercase(), w.next()?.to_lowercase());
+    if w.next().is_some() || token.len() != 6 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
     }
-    None
+    match befehl.as_str() {
+        "/jaemail" => Some((token, true)),
+        "/neinemail" => Some((token, false)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod freigabe_tests {
+    use super::freigabe_befehl;
+    #[test]
+    fn nur_befehle_zaehlen() {
+        assert_eq!(freigabe_befehl("/jaemail d51334"), Some(("d51334".into(), true)));
+        assert_eq!(freigabe_befehl(" /NeinEmail  D51334 "), Some(("d51334".into(), false)));
+        assert_eq!(freigabe_befehl("JA d51334"), None);
+        assert_eq!(freigabe_befehl("schau mal abc123"), None);
+        assert_eq!(freigabe_befehl("/jaemail d51334 bitte"), None);
+        assert_eq!(freigabe_befehl("/jaemail xyz123"), None);
+        assert_eq!(freigabe_befehl("/jaemail"), None);
+    }
 }
 
 // ============================================================================
@@ -595,7 +621,7 @@ fn mail_beantragen(cfg: &Cfg, pending: &Pending, v: &Value, uid: u32) -> Value {
     let text = sanitize(rohtext, TEXT_MAX, muster());
     let tok = pending.neu(to, &betreff, &text);
     let frage = format!(
-        "E-Mail-Freigabe: An {to} | Betreff: {betreff} | Antworte \"JA {tok}\" zum Senden oder \"NEIN {tok}\" zum Verwerfen."
+        "E-Mail-Freigabe: An {to} | Betreff: {betreff} | Senden: /jaemail {tok}   Verwerfen: /neinemail {tok}"
     );
     match broker_sende(&cfg.broker_socket, &frage, "warn") {
         Ok(a) if a.get("ok").and_then(Value::as_bool).unwrap_or(false) => {
@@ -641,8 +667,8 @@ fn inject_op(cfg: &Cfg, hub: &FeedHub, v: &Value) -> Value {
 // Hintergrund-Threads
 
 /// Thread: Signal-Freigaben. Verbindung zum Lese-Feed des signal-rpc-filter
-/// (`confirm_socket`) halten, JSON-Zeilen auswerten, bei „JA {token}“
-/// SMTP-Versand, bei „NEIN {token}“ verwerfen.
+/// (`confirm_socket`) halten, JSON-Zeilen auswerten, bei „/jaemail {token}“
+/// SMTP-Versand, bei „/neinemail {token}“ verwerfen.
 fn confirm_thread(cfg: Arc<Cfg>, pending: Arc<Pending>) {
     let pw = lade_passwort().unwrap_or_default();
     loop {

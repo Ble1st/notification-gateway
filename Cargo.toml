@@ -1,6 +1,6 @@
 [package]
 name = "notification-gateway"
-version = "1.2.1"
+version = "1.2.2"
 edition = "2021"
 description = "Signal-/Nachrichtenkanal der privatius-hermes-Installation (Rust-Portierung)"
 
