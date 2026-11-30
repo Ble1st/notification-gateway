@@ -10,6 +10,7 @@ DropCapability=all
 PodmanArgs=--entrypoint /usr/local/bin/email-gateway --security-opt no-new-privileges=true
 Environment=EMAIL_GATEWAY_CFG=/etc/privatius/email-gateway.json
 Environment=CREDENTIALS_DIRECTORY=/run/secrets
+Environment=STATE_DIRECTORY=/var/lib/email-gateway
 Volume=/srv/hermes-stack/email-gateway.json:/etc/privatius/email-gateway.json:ro
 Volume=/srv/hermes-stack/state/email-gateway:/var/lib/email-gateway
 Volume=/srv/hermes-stack/run/sockets:/run/sockets
