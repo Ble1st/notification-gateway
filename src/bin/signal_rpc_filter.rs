@@ -197,6 +197,8 @@ struct Cfg {
     alarm_on_policy_deny: bool,
     incoming_only_allowed: bool,
     feed_user: String,
+    /// Lese-Feed ohne systemd (Container): selbst binden, z. B. /run/sockets/rpc-filter-feed.sock
+    feed_socket: Option<String>,
 }
 
 fn defaults_raw() -> Value {
@@ -212,7 +214,7 @@ fn defaults_raw() -> Value {
         "upstream_connect_timeout_s": 5, "upstream_read_timeout_s": 180, "check_timeout_s": 10,
         "startup_upstream_wait_s": 60, "notify_socket": "/run/signal-broker/notify.sock",
         "alarm_dedup_s": 3600, "alarm_on_policy_deny": true,
-        "incoming_only_allowed": true, "feed_user": "rebootd"
+        "incoming_only_allowed": true, "feed_user": "rebootd", "feed_socket": null
     }"#).unwrap()
 }
 
@@ -315,6 +317,11 @@ fn load_config(path: &str) -> Result<Cfg, String> {
     if !re_user().is_match(&feed_user) {
         errs.push("feed_user muss ein Benutzername sein (z. B. \"rebootd\")".into());
     }
+    match &cfg["feed_socket"] {
+        Value::Null => {}
+        Value::String(s) if s.starts_with('/') && !s.contains("..") => {}
+        _ => errs.push("feed_socket muss null oder ein absoluter Pfad sein".into()),
+    }
     let mut lists: HashMap<&str, Vec<String>> = HashMap::new();
     for key in ["allowed_recipients", "allowed_groups", "allow", "hard_deny"] {
         match cfg[key].as_array() {
@@ -400,6 +407,7 @@ fn load_config(path: &str) -> Result<Cfg, String> {
         alarm_on_policy_deny: cfg["alarm_on_policy_deny"].as_bool().unwrap(),
         incoming_only_allowed: cfg["incoming_only_allowed"].as_bool().unwrap(),
         feed_user,
+        feed_socket: cfg["feed_socket"].as_str().map(str::to_string),
         raw: cfg,
     })
 }
@@ -2829,7 +2837,7 @@ fn main() {
     let _ = RESOLVER.set(resolver);
     let policy = Arc::new(std::sync::RwLock::new(Policy::new(Arc::new(cfg.clone()))));
     // Lese-Feed-Socket von systemd (falls übergeben; LISTEN_FDNAMES „feed“).
-    let feed_sock = systemd_feed_socket();
+    let feed_sock = systemd_feed_socket().or_else(|| path_feed_socket(&cfg));
     let srv = Arc::new(Server {
         policy: policy.clone(),
         koeder: Koeder::new("signal-rpc-filter", None),
@@ -2947,8 +2955,36 @@ fn main() {
     log("stop", &[]);
 }
 
-fn feed_sock_present(_cfg: &Cfg) -> bool {
-    std::env::var("LISTEN_FDNAMES").map(|n| n.contains("feed")).unwrap_or(false)
+fn feed_sock_present(cfg: &Cfg) -> bool {
+    cfg.feed_socket.is_some() || std::env::var("LISTEN_FDNAMES").map(|n| n.contains("feed")).unwrap_or(false)
+}
+
+/// Lese-Feed-Socket selbst binden (`feed_socket`), wenn systemd keinen übergibt —
+/// für den Container-Betrieb: Ein von systemd außerhalb angelegter Socket ist unter
+/// SELinux (container_t) nicht erreichbar. Zugriff 0666, geprüft wird per SO_PEERCRED
+/// (`feed_user`). Ein alter Socket am selben Pfad wird ersetzt, eine andere Datei nicht.
+fn path_feed_socket(cfg: &Cfg) -> Option<std::os::unix::net::UnixListener> {
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    let p = cfg.feed_socket.as_ref()?;
+    if let Ok(m) = std::fs::symlink_metadata(p) {
+        if m.file_type().is_socket() {
+            let _ = std::fs::remove_file(p);
+        } else {
+            log("feed_socket", &[("ok", Some(json!(false))), ("reason", Some(json!("pfad belegt (kein Socket)")))]);
+            return None;
+        }
+    }
+    match std::os::unix::net::UnixListener::bind(p) {
+        Ok(l) => {
+            let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o666));
+            log("feed_socket", &[("ok", Some(json!(true))), ("path", Some(json!(p)))]);
+            Some(l)
+        }
+        Err(e) => {
+            log("feed_socket", &[("ok", Some(json!(false))), ("err", Some(json!(e.to_string())))]);
+            None
+        }
+    }
 }
 
 /// Health von signal-ci (GET /api/v1/check) am eigenen Port des Upstreams.

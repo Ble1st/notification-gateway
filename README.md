@@ -112,16 +112,24 @@ Daten unter `/srv/hermes-stack`:
 
 - `deploy/quadlet/signal-cli.container` — Image `localhost/signal-cli:0.14`
 - `deploy/quadlet/signal-rpc-filter.container`, `signal-broker.container`,
-  `email-gateway.container` — ein gemeinsames Image `localhost/notification-gateway-rust:1.2`,
+  `email-gateway.container` — ein gemeinsames Image `localhost/notification-gateway-rust:1.2.1`,
   Binary per `--entrypoint` gewaehlt; `ReadOnly`, `DropCapability=all`, `no-new-privileges`
 - Ablage: `~hermes/.config/containers/systemd/`, dann `systemctl --user daemon-reload`
 
 Images bauen:
 
-    podman build -f Containerfile.rust -t localhost/notification-gateway-rust:1.2 .
+    podman build -f Containerfile.rust -t localhost/notification-gateway-rust:1.2.1 .
     # signal-cli 0.14.10 (Java 25) ohne Netz im Build: Tarball vorher als signal-cli.tar.gz ablegen
     curl -fsSLo signal-cli.tar.gz https://github.com/AsamK/signal-cli/releases/download/v0.14.10/signal-cli-0.14.10.tar.gz
     podman build -f Containerfile.signal-cli.fq -t localhost/signal-cli:0.14 .
+
+**Freigabe-Feed im Container (v1.2.1):** `signal-rpc-filter` bekommt den Lese-Feed auf dem Host
+per systemd-Socket-Aktivierung. Im Container geht das nicht: Ein von systemd ausserhalb angelegter
+Socket ist fuer `container_t` unter SELinux nicht erreichbar. Deshalb gibt es die Option
+`"feed_socket": "/run/sockets/rpc-filter-feed.sock"`. Der Filter bindet den Socket dann selbst
+(0666, Zugriff weiter nur fuer `feed_user` per SO_PEERCRED, hier `sigbroker`). Im email-gateway
+`confirm_socket` auf denselben Pfad setzen. Ohne diesen Feed bleiben E-Mail-Freigaben (JA/NEIN)
+ohne Wirkung.
 
 Fremde Prozesse koennen ueber `notify.sock` (signal-broker) Nachrichten an den festen
 Empfaenger schicken — u. a. nutzt der root-Dienst `privatius-seal` (privatius-hermes) das,

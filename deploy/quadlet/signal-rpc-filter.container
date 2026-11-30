@@ -3,7 +3,7 @@ Description=signal-rpc-filter (Rust) - Filter vor signal-cli HTTP
 
 [Container]
 ContainerName=signal-rpc-filter
-Image=localhost/notification-gateway-rust:1.2
+Image=localhost/notification-gateway-rust:1.2.1
 Pod=hermes-gateway.pod
 ReadOnly=true
 DropCapability=all

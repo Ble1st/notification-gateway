@@ -1,22 +1,16 @@
 {
   "_hinweis": "Ziel: /etc/privatius/signal-rpc-filter.json (root:sigfilter 0640). fix-b6/b6-fix.sh erzeugt sie mit den sechs Pflichtschlüsseln. Prüfen: python3 -I /opt/privatius/signal-rpc-filter/signal_rpc_filter.py check-config /etc/privatius/signal-rpc-filter.json. Neu laden: systemctl reload signal-rpc-filter. Alle Nummern hier sind Platzhalter.",
-
   "listen": "127.0.0.1:8085",
   "upstream": "127.0.0.1:8086",
-
   "account": "+4915100000000",
   "_hinweis_account": "Die Nummer des Signal-Accounts von signal-cli (SIGNAL_ACCOUNT aus /etc/privatius/signal.env).",
-
   "allowed_recipients": [
     "+4915100000001"
   ],
   "_hinweis_recipients": "E.164-Nummern und/oder ACI-UUIDs. Der Hermes-Adapter sendet nach listContacts an die UUID; mit resolve_uuids (Standard true) schlägt der Filter die UUID einer freigegebenen Nummer selbst bei signal-cli nach. UUID zusätzlich eintragen schadet nicht.",
-
   "allowed_groups": [],
-
   "mode": "audit",
   "_hinweis_mode": "audit = unbekannte Methoden durchgelassen und als 'unbekannt' protokolliert. enforce = unbekannte Methoden abgelehnt. hard_deny, Empfänger- und Anhang-Regeln gelten in beiden Modi. Nach einem Tag ohne Unerwartetes (journalctl -u signal-rpc-filter | grep unbekannt): enforce.",
-
   "_optional": "Alle folgenden Schlüssel sind optional; hier mit ihren Standardwerten.",
   "hard_deny": [],
   "_hinweis_hard_deny": "Zusätzlich gesperrte Methoden. Die eingebaute Liste (addDevice, unregister, updateAccount, ...) ist nicht abschaltbar.",
@@ -27,5 +21,6 @@
   "max_attachments": 32,
   "notify_socket": "/run/signal-broker/notify.sock",
   "alarm_dedup_s": 3600,
-  "alarm_on_policy_deny": true
+  "alarm_on_policy_deny": true,
+  "feed_socket": null
 }
