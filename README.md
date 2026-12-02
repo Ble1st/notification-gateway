@@ -59,9 +59,9 @@ empfangen mit **Signal-Freigabe** und Lese-Schnittstelle fuer Hermes:
    (`{"op":"mail","to":...,"subject":...,"text":...}`), der Gateway prueft
    `allowed_to`, legt den Entwurf mit 6-Zeichen-Token ab und stellt ueber den
    signal-broker die Freigabe-Anfrage ans Handy. Der Besitzer antwortet per
-   Signal („JA <token>“/„NEIN <token>“); die Antwort kommt ueber den
-   Lese-Feed des signal-rpc-filter zurueck. Erst „JA“ fuehrt zum SMTP-Versand
-   (lettre, STARTTLS/rustls), „NEIN“ oder Timeout verwerfen.
+   Signal (`/jaemail <token>` / `/neinemail <token>`); die Antwort kommt ueber den
+   Lese-Feed des signal-rpc-filter zurueck. Erst `/jaemail` fuehrt zum SMTP-Versand
+   (lettre, STARTTLS/rustls), `/neinemail` oder Timeout verwerfen.
 2. **Empfangen (IMAP, UID-Tracking) und Weitergabe:** Mails erlaubter
    Absender (`allowed_from`) werden an den signal-broker weitergegeben (Betreff
    „ALARM/WARN“ → level warn) — E-Mail aufs Handy via Signal. Anhaenge werden
@@ -73,6 +73,11 @@ empfangen mit **Signal-Freigabe** und Lese-Schnittstelle fuer Hermes:
 4. **Wiederholung:** `{"op":"inject","path":...}` bzw. `--inject-mail DATEI`
    verarbeitet eine gespeicherte EML wie eine empfangene Mail (IMAP-Ausfall,
    Tests).
+
+5. **Posteingang abfragen (v1.3.0):** `{"op":"posteingang","anzahl":5}` am Notify-Socket liefert
+   die letzten erlaubten Mails (geschwaerzt, hoechstens 20, `<state>/posteingang.json`). Lesen darf
+   nur die uid aus `inbox_uid` (`SO_PEERCRED`); ohne Eintrag niemand. Fehlt bei `op: mail` das
+   Feld `to`, gilt der einzige Eintrag aus `allowed_to`.
 
 Konfiguration: `opt/privatius/email-gateway/email-gateway.json.example`
 (Ziel `/etc/privatius/email-gateway.json`), Passwort als systemd-Credential
@@ -112,13 +117,14 @@ Daten unter `/srv/hermes-stack`:
 
 - `deploy/quadlet/signal-cli.container` — Image `localhost/signal-cli:0.14`
 - `deploy/quadlet/signal-rpc-filter.container`, `signal-broker.container`,
-  `email-gateway.container` — ein gemeinsames Image `localhost/notification-gateway-rust:1.2.2`,
+  `email-gateway.container` — ein gemeinsames Image `localhost/notification-gateway-rust`
+  (email-gateway `1.3.0`, die beiden anderen noch `1.2.2`),
   Binary per `--entrypoint` gewaehlt; `ReadOnly`, `DropCapability=all`, `no-new-privileges`
 - Ablage: `~hermes/.config/containers/systemd/`, dann `systemctl --user daemon-reload`
 
 Images bauen:
 
-    podman build -f Containerfile.rust -t localhost/notification-gateway-rust:1.2.2 .
+    podman build -f Containerfile.rust -t localhost/notification-gateway-rust:1.3.0 .
     # signal-cli 0.14.10 (Java 25) ohne Netz im Build: Tarball vorher als signal-cli.tar.gz ablegen
     curl -fsSLo signal-cli.tar.gz https://github.com/AsamK/signal-cli/releases/download/v0.14.10/signal-cli-0.14.10.tar.gz
     podman build -f Containerfile.signal-cli.fq -t localhost/signal-cli:0.14 .

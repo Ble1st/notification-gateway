@@ -119,6 +119,7 @@ struct Cfg {
     socket: String,
     feed_socket: String,
     feed_user: String,
+    inbox_uid: Option<u64>,
     smtp_host: String,
     smtp_port: u16,
     smtp_user: String,
@@ -148,6 +149,7 @@ impl Cfg {
         let c = Cfg {
             socket: v.get("socket").and_then(Value::as_str).unwrap_or("/run/email-gateway/notify.sock").to_string(),
             feed_socket: v.get("feed_socket").and_then(Value::as_str).unwrap_or("/run/email-gateway/feed.sock").to_string(),
+            inbox_uid: v.get("inbox_uid").and_then(Value::as_u64),
             feed_user: v.get("feed_user").and_then(Value::as_str).unwrap_or("hermes").to_string(),
             smtp_host: v.get("smtp_host").and_then(Value::as_str).unwrap_or_default().to_string(),
             smtp_port: v.get("smtp_port").and_then(Value::as_u64).unwrap_or(587) as u16,
@@ -424,6 +426,55 @@ fn eml_parsen(bytes: &[u8]) -> Result<(String, String, String, usize), String> {
 // ============================================================================
 // Empfangsverarbeitung: Freigabe → Signal-Weitergabe → Hermes-Feed
 
+/// v1.3.0: die letzten erlaubten Mails (geschwärzt) für `{"op":"posteingang"}`,
+/// persistiert unter `<state>/posteingang.json`.
+const POSTEINGANG_MAX: usize = 20;
+static POSTEINGANG: Mutex<()> = Mutex::new(());
+
+fn posteingang_lesen() -> Vec<Value> {
+    std::fs::read_to_string(zustand_dir().join("posteingang.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+}
+
+fn posteingang_merken(von: &str, betreff: &str, text: &str, anhaenge: usize, ts: f64) {
+    let _g = POSTEINGANG.lock().unwrap();
+    let mut l = posteingang_lesen();
+    l.push(json!({"from": von, "subject": betreff, "text": text, "anhaenge": anhaenge, "ts": ts}));
+    let weg = l.len().saturating_sub(POSTEINGANG_MAX);
+    l.drain(..weg);
+    let pfad = zustand_dir().join("posteingang.json");
+    let tmp = zustand_dir().join("posteingang.json.neu");
+    if std::fs::write(&tmp, Value::Array(l).to_string()).and_then(|_| std::fs::rename(&tmp, &pfad)).is_err() {
+        log("posteingang", &[("ok", Some(json!(false)))]);
+    }
+}
+
+/// Nur die in `inbox_uid` eingetragene uid (SO_PEERCRED) darf lesen; ohne Eintrag niemand.
+fn posteingang_op(inbox_uid: Option<u64>, v: &Value, uid: u32) -> Value {
+    if inbox_uid != Some(uid as u64) {
+        log("posteingang_abgelehnt", &[("uid", Some(json!(uid)))]);
+        return json!({"ok": false, "error": "nicht erlaubt"});
+    }
+    let n = v.get("anzahl").and_then(Value::as_u64).unwrap_or(5).clamp(1, POSTEINGANG_MAX as u64) as usize;
+    let _g = POSTEINGANG.lock().unwrap();
+    let mails: Vec<Value> = posteingang_lesen().into_iter().rev().take(n).collect();
+    json!({"ok": true, "mails": mails})
+}
+
+#[cfg(test)]
+mod posteingang_tests {
+    use super::*;
+    #[test]
+    fn nur_eingetragene_uid() {
+        assert_eq!(posteingang_op(None, &json!({}), 10000)["ok"], json!(false));
+        assert_eq!(posteingang_op(Some(10000), &json!({}), 1000)["ok"], json!(false));
+        assert_eq!(posteingang_op(Some(10000), &json!({}), 10000)["ok"], json!(true));
+    }
+}
+
 /// Eine erlaubte Mail weitergeben: an den signal-broker (level warn bei
 /// Betreff-Präfix) und an alle Hermes-Feed-Clients. → Ok.
 fn verarbeite_eingang(cfg: &Cfg, hub: &FeedHub, von: &str, betreff: &str, text: &str, anhaenge: usize) -> Result<(), String> {
@@ -443,6 +494,7 @@ fn verarbeite_eingang(cfg: &Cfg, hub: &FeedHub, von: &str, betreff: &str, text: 
     let zeile = format!("E-Mail von {von} | {betreff_s}\n{kurz}");
     broker_sende(&cfg.broker_socket, &zeile, level)?;
     let ts = now_f64();
+    posteingang_merken(von, &betreff_s, &text, anhaenge, ts);
     let z = feed_zeile(von, &betreff_s, &text, ts);
     hub.sende(&z);
     log(
@@ -578,6 +630,7 @@ fn handle_notify(cfg: Arc<Cfg>, hub: Arc<FeedHub>, pending: Arc<Pending>, stream
         Some("ping") => json!({"ok": true, "version": VERSION}),
         Some("mail") => mail_beantragen(&cfg, &pending, &v, uid),
         Some("inject") => inject_op(&cfg, &hub, &v),
+        Some("posteingang") => posteingang_op(cfg.inbox_uid, &v, uid),
         _ => {
             if v.get("text").and_then(Value::as_str).is_some() {
                 let level = v.get("level").and_then(Value::as_str).unwrap_or("info");
@@ -604,7 +657,9 @@ fn handle_notify(cfg: Arc<Cfg>, hub: Arc<FeedHub>, pending: Arc<Pending>, stream
 /// E-Mail-Versand beantragen: Allowlist, Redaktion, Entwurf + Token,
 /// Freigabe-Anfrage über den Broker. → Client-Antwort.
 fn mail_beantragen(cfg: &Cfg, pending: &Pending, v: &Value, uid: u32) -> Value {
-    let Some(to) = v.get("to").and_then(Value::as_str) else {
+    // v1.3.0: ohne "to" gilt der einzige erlaubte Empfänger
+    let einziger = (cfg.allowed_to.len() == 1).then(|| cfg.allowed_to[0].as_str());
+    let Some(to) = v.get("to").and_then(Value::as_str).or(einziger) else {
         return json!({"ok": false, "error": "to fehlt"});
     };
     if !cfg.allowed_to.iter().any(|a| a.eq_ignore_ascii_case(to)) {

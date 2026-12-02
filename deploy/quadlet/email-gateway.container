@@ -3,7 +3,7 @@ Description=email-gateway (Rust) - Email-Kanal mit Signal-Freigabe
 
 [Container]
 ContainerName=email-gateway
-Image=localhost/notification-gateway-rust:1.2.2
+Image=localhost/notification-gateway-rust:1.3.0
 Pod=hermes-gateway.pod
 ReadOnly=true
 DropCapability=all
