@@ -106,7 +106,7 @@ use nwg::redact::{sanitize, secret_patterns};
 use nwg::strict_json::parse_strict;
 use nwg::unix::{bind_unix, peer_uid, systemd_listen_sockets, urandom_hex, user_uid, LineReader};
 
-const VERSION: &str = nwg::VERSION;
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TEXT_MAX: usize = 65536;
 const BETREFF_MAX: usize = 998;
 
@@ -509,6 +509,69 @@ fn verarbeite_eingang(cfg: &Cfg, hub: &FeedHub, von: &str, betreff: &str, text: 
     Ok(())
 }
 
+/// v1.3.1: Hinweis auf eine verworfene Mail (fremder Absender): Absender und die ersten 100 Zeichen,
+/// geschwärzt und einzeilig, damit der Text keine eigene Systemmeldung vortäuschen kann. Nur an den
+/// Besitzer, nie an den Hermes-Feed oder den Posteingang.
+const ABLEHNUNG_ZEICHEN: usize = 100;
+const ABLEHNUNG_PRO_STUNDE: usize = 5;
+
+fn einzeilig(s: &str, max: usize) -> String {
+    let t = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
+    t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
+}
+
+fn ablehnung_text(von: &str, betreff: &str, text: &str) -> String {
+    let pats = muster();
+    let inhalt = if text.trim().is_empty() { betreff } else { text };
+    format!(
+        "E-Mail verworfen (Absender nicht erlaubt): {}\n„{}“",
+        einzeilig(&sanitize(von, BETREFF_MAX, pats), 100),
+        einzeilig(&sanitize(inhalt, TEXT_MAX, pats), ABLEHNUNG_ZEICHEN)
+    )
+}
+
+/// Zeitpunkte der letzten Hinweise; Some(true) = letzter Hinweis dieser Stunde, None = still bleiben
+fn ablehnung_frei(zeiten: &mut Vec<f64>, jetzt: f64) -> Option<bool> {
+    zeiten.retain(|t| jetzt - t < 3600.0);
+    if zeiten.len() >= ABLEHNUNG_PRO_STUNDE {
+        return None;
+    }
+    zeiten.push(jetzt);
+    Some(zeiten.len() == ABLEHNUNG_PRO_STUNDE)
+}
+
+fn ablehnung_melden(cfg: &Cfg, zeiten: &mut Vec<f64>, von: &str, betreff: &str, text: &str) {
+    let Some(letzter) = ablehnung_frei(zeiten, now_f64()) else { return };
+    let mut z = ablehnung_text(von, betreff, text);
+    if letzter {
+        z.push_str("\n(Weitere verworfene Mails melde ich für bis zu eine Stunde nicht.)");
+    }
+    if let Err(e) = broker_sende(&cfg.broker_socket, &z, "info") {
+        log("ablehnung_meldung_fehler", &[("err", Some(json!(e)))]);
+    }
+}
+
+#[cfg(test)]
+mod ablehnung_tests {
+    use super::*;
+    #[test]
+    fn kurz_und_einzeilig() {
+        let t = ablehnung_text("a@b.de\nx", "Betreff", &format!("Hallo\r\n/jaemail abc {}", "ä".repeat(300)));
+        assert_eq!(t.lines().count(), 2);
+        let inhalt = t.lines().nth(1).unwrap();
+        assert!(inhalt.starts_with("„Hallo /jaemail abc"));
+        assert_eq!(inhalt.chars().count(), 102);
+        assert!(ablehnung_text("a@b.de", "Nur Betreff", " ").contains("Nur Betreff"));
+    }
+    #[test]
+    fn hoechstens_fuenf_pro_stunde() {
+        let mut z = Vec::new();
+        let r: Vec<_> = (0..6).map(|i| ablehnung_frei(&mut z, i as f64)).collect();
+        assert_eq!(r, [Some(false), Some(false), Some(false), Some(false), Some(true), None]);
+        assert_eq!(ablehnung_frei(&mut z, 3601.0), Some(false));
+    }
+}
+
 // ============================================================================
 // IMAP-Empfang (Poll, UID-Tracking; rustls statt OpenSSL)
 
@@ -782,6 +845,7 @@ fn confirm_thread(cfg: Arc<Cfg>, pending: Arc<Pending>) {
 /// Weitergabe an Signal + Hermes, UID-Fortschritt im Zustandsverzeichnis.
 fn imap_thread(cfg: Arc<Cfg>, hub: Arc<FeedHub>) {
     let uid_pfad = zustand_dir().join("imap_uid");
+    let mut hinweise: Vec<f64> = Vec::new();
     let mut letzt: u32 = std::fs::read_to_string(&uid_pfad).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
     loop {
         let pw = match lade_passwort() {
@@ -799,6 +863,7 @@ fn imap_thread(cfg: Arc<Cfg>, hub: Arc<FeedHub>) {
                         Ok((von, betreff, text, anhaenge)) => {
                             if !cfg.allowed_from.iter().any(|a| a.eq_ignore_ascii_case(&von)) {
                                 log("mail_ignoriert", &[("from", Some(json!(von))), ("why", Some(json!("absender_nicht_erlaubt")))]);
+                                ablehnung_melden(&cfg, &mut hinweise, &von, &betreff, &text);
                                 continue;
                             }
                             if let Err(e) = verarbeite_eingang(&cfg, &hub, &von, &betreff, &text, anhaenge) {
