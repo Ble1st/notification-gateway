@@ -22,6 +22,21 @@ Keine Secrets: Empfängernummern und Tokens liegen nur auf dem Server
 (systemd-creds bzw. `/etc/privatius/`), hier nur als Pfad oder `.example`.
 Hintergrund: `privatius-hermes/docs/03-dienste.md`, `docs/14-notfallplan.md`.
 
+
+## Stand auf privatius-aicore (2026-12-14): `container-stack/`
+
+Die Deploy-Dateien des laufenden Betriebs liegen unter **`container-stack/`** (Zielpfade wie auf dem Server,
+Liste in `container-stack/INHALT.md`): Quadlets für `signal-cli`, `signal-rpc-filter`, `signal-broker` und
+`email-gateway` (`home/hermes/.config/containers/systemd/`) sowie ihre Konfigurationen
+(`srv/hermes-stack/*.json`, Nummern/Adressen als Platzhalter).
+
+Hinweise aus dem Betrieb:
+- Der signal-broker kürzt Nachrichten auf `max_len` 2000 Zeichen und unterdrückt Wiederholungen (600 s). Alle
+  Meldungen mit Freigabe-Codes (Server-Aktionen, Pentest, Skills, Python-Pakete, GroupAlarm) stellen den Code
+  deshalb an den Anfang.
+- Root-Dienste melden über Spool-Ordner an `privatius-health`, das an den Broker weitergibt (bei Ausfall Mail) —
+  siehe [privatius-tui](https://github.com/Ble1st/privatius-tui).
+
 ## Rust-Portierung (dieses Repository)
 
 Alle Funktionen sind als Rust-Portierung unter `src/` vorhanden (drop-in zu

@@ -1,0 +1,13 @@
+{
+  "listen": "127.0.0.1:8085",
+  "upstream": "127.0.0.1:8086",
+  "account": "<GATEWAY_NUMMER>",
+  "allowed_recipients": [
+    "<BESITZER_NUMMER>"
+  ],
+  "allowed_groups": [],
+  "mode": "enforce",
+  "notify_socket": "/run/sockets/notify.sock",
+  "feed_user": "sigbroker",
+  "feed_socket": "/run/sockets/rpc-filter-feed.sock"
+}

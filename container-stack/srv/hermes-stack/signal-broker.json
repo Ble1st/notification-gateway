@@ -1,0 +1,8 @@
+{
+  "recipient": "<BESITZER_NUMMER>",
+  "account": "<GATEWAY_NUMMER>",
+  "signal_socket": "/run/sockets/signal-cli.sock",
+  "listen_socket": "/run/sockets/notify.sock",
+  "spool_dir": "/var/lib/signal-broker/spool",
+  "fallback_dir": "/run/privatius-alarm-fallback"
+}

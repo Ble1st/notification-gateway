@@ -1,0 +1,33 @@
+{
+  "socket": "/run/sockets/email-notify.sock",
+  "feed_socket": "/run/sockets/email-feed.sock",
+  "feed_user": "hermes",
+  "smtp_host": "smtp.ionos.de",
+  "smtp_port": 587,
+  "smtp_user": "noreply@example.org",
+  "smtp_from": "noreply@example.org",
+  "allow_insecure": false,
+  "imap_host": "imap.ionos.de",
+  "imap_port": 993,
+  "imap_user": "noreply@example.org",
+  "imap_mailbox": "INBOX",
+  "poll_s": 60,
+  "allowed_to": [
+    "<BESITZER_MAIL>"
+  ],
+  "allowed_from": [
+    "<BESITZER_MAIL>",
+    "<BESITZER_MAIL_ZWEIT>"
+  ],
+  "confirm_numbers": [
+    "<BESITZER_NUMMER>"
+  ],
+  "confirm_socket": "/run/sockets/rpc-filter-feed.sock",
+  "broker_socket": "/run/sockets/notify.sock",
+  "confirm_timeout_s": 600,
+  "forward_warn_prefix": [
+    "ALARM",
+    "WARN"
+  ],
+  "inbox_uid": 10000
+}

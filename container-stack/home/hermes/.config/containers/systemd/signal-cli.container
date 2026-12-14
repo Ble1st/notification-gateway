@@ -1,0 +1,18 @@
+[Unit]
+Description=signal-cli Daemon (Signal-Gateway-Konto)
+
+[Container]
+ContainerName=signal-cli
+Image=localhost/signal-cli:0.14
+Pod=hermes-gateway.pod
+EnvironmentFile=/srv/hermes-stack/.env
+Volume=/srv/hermes-stack/state/signal-cli:/var/lib/signal-cli
+Volume=/srv/hermes-stack/run/sockets:/run/sockets
+PodmanArgs=--security-opt no-new-privileges=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
