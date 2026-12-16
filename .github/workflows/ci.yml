@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main, devel]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pruefung:
+    name: Format, Clippy, Tests, Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format pruefen
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Release-Build
+        run: cargo build --release --locked
+
+  container:
+    name: Container-Build-Smoke-Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        containerfile:
+          - Containerfile.rust
+          - Containerfile.gateway
+          - Containerfile.email
+          - Containerfile.signal-cli
+    steps:
+      - uses: actions/checkout@v4
+      - name: Container bauen
+        run: docker build -f ${{ matrix.containerfile }} -t ci-smoke:${{ matrix.containerfile }} .
