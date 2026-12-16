@@ -54,4 +54,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Container bauen
-        run: docker build -f ${{ matrix.containerfile }} -t ci-smoke:${{ matrix.containerfile }} .
+        run: docker build -f ${{ matrix.containerfile }} -t ci-smoke:${{ matrix.containerfile }} . || docker build -f ${{ matrix.containerfile }} -t ci-smoke:${{ matrix.containerfile }} .
