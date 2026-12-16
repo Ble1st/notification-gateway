@@ -1,0 +1,30 @@
+name: SonarCloud nach GitHub Issues
+
+on:
+  schedule:
+    - cron: "0 5 * * 1-5"   # werktags 05:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Nur anzeigen, nichts anlegen"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sonar-Issues nach GitHub synchronisieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY || 'ble1st-labs_notification-gateway' }}
+          SONAR_ORG: ${{ vars.SONAR_ORG || 'ble1st-labs' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: python3 .github/scripts/sonar_to_github_issues.py
