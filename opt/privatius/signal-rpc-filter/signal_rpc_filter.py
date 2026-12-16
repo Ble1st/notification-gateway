@@ -134,6 +134,7 @@ import http.client
 import ipaddress
 import itertools
 import json
+import math
 import os
 import queue
 import re
@@ -626,7 +627,10 @@ def validate_config(user: dict) -> dict:
 
 
 def load_config(path: str) -> dict:
-    with open(path, "rb") as f:
+    real = os.path.realpath(path)
+    if os.path.dirname(real) != "/etc/privatius":
+        raise ValueError(f"Config muss direkt in /etc/privatius liegen: {path}")
+    with open(real, "rb") as f:
         raw = f.read(1 * MIB + 1)
     if len(raw) > MIB:
         raise ValueError("Config größer als 1 MiB")
@@ -1209,7 +1213,7 @@ def body_to_text(holder: list) -> str:
 
 def _finite_float(s: str) -> float:
     f = float(s)
-    if f != f or f in (float("inf"), float("-inf")):
+    if not math.isfinite(f):
         raise ValueError("Zahl außerhalb des Wertebereichs")
     return f
 

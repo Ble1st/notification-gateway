@@ -6,14 +6,18 @@
 FROM eclipse-temurin:21-jre-jammy
 
 ARG SIGNAL_CLI_VERSION=0.14.2
+ARG SIGNAL_CLI_SHA256=ae2bbc6fc6689a8ab23d57e637d7e9cdbb4342937bdb1b54d4cf6b5640df1e0d
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 1000 signal \
     && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin signal \
     && mkdir -p /var/lib/signal-cli/tmp /run/sockets \
     && chown -R signal:signal /var/lib/signal-cli /run/sockets \
-    && curl -fsSL "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux.tar.gz" \
-       | tar -xz --strip-components=1 -C /opt
+    && curl -fsSL -o /tmp/signal-cli.tar.gz "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz" \
+    && echo "${SIGNAL_CLI_SHA256}  /tmp/signal-cli.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/signal-cli.tar.gz --strip-components=1 -C /opt \
+    && rm -f /tmp/signal-cli.tar.gz \
+    && ln -s /opt/lib/signal-cli-${SIGNAL_CLI_VERSION}.jar /opt/signal-cli.jar
 
 USER 1000:1000
 VOLUME ["/var/lib/signal-cli"]
