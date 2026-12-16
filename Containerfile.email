@@ -1,6 +1,6 @@
 # email_broker 1.0 (Rust) — Senden an feste Empfaenger + read-only IMAP
 # Build: podman build -f Containerfile.email -t localhost/email-broker:1.0 .
-FROM rust:1.83-slim-bookworm AS build
+FROM rust:1-slim-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src

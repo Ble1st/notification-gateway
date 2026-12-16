@@ -45,8 +45,8 @@
 //! `results`: ein `timestamp` genügt).
 
 pub mod koeder;
-pub mod redact;
 pub mod log;
+pub mod redact;
 pub mod strict_json;
 pub mod unix;
 

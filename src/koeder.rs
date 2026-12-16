@@ -98,7 +98,8 @@ impl Koeder {
         let p = match path {
             Some(p) => p.to_string(),
             None => {
-                let dir = std::env::var("CREDENTIALS_DIRECTORY").unwrap_or_else(|_| "/nonexistent".into());
+                let dir = std::env::var("CREDENTIALS_DIRECTORY")
+                    .unwrap_or_else(|_| "/nonexistent".into());
                 format!("{}/{}", dir, KOEDER_CRED)
             }
         };
@@ -174,7 +175,11 @@ impl Koeder {
     /// Ort-Stichwort, nie der Köderwert. `wo`: feste Konstante des Aufrufers
     /// („url“, „body“, „nachricht“, …) — nie Text aus der Anfrage.
     pub fn anfordern(&self, wo: &str) -> bool {
-        let name = format!("{}.{}", self.dienst, (crate::log::now_f64() * 1000.0) as u64);
+        let name = format!(
+            "{}.{}",
+            self.dienst,
+            (crate::log::now_f64() * 1000.0) as u64
+        );
         let path = std::path::Path::new(KOEDER_SPOOL).join(&name);
         let ort: String = wo
             .to_lowercase()

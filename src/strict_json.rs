@@ -49,7 +49,9 @@ impl<'de> Visitor<'de> for StrictVisitor {
         if !v.is_finite() {
             return Err(E::custom("Zahl außerhalb des Wertebereichs"));
         }
-        Ok(serde_json::Number::from_f64(v).map(Value::Number).unwrap_or(Value::Null))
+        Ok(serde_json::Number::from_f64(v)
+            .map(Value::Number)
+            .unwrap_or(Value::Null))
     }
     fn visit_str<E>(self, v: &str) -> Result<Value, E> {
         Ok(Value::String(v.to_string()))
@@ -72,7 +74,10 @@ impl<'de> Visitor<'de> for StrictVisitor {
         while let Some((k, v)) = map.next_entry::<String, Value>()? {
             if obj.contains_key(&k) {
                 let cut: String = k.chars().take(40).collect();
-                return Err(de::Error::custom(format!("doppelter JSON-Schlüssel: {:?}", cut)));
+                return Err(de::Error::custom(format!(
+                    "doppelter JSON-Schlüssel: {:?}",
+                    cut
+                )));
             }
             obj.insert(k, v);
         }
