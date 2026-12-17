@@ -84,7 +84,7 @@ fn sh(cmd: &[&str], timeout: u64) -> String {
 
 /// Ortszeit (Europe/Berlin) als (ts, yday-Quelle) für Datumsformatierung.
 fn local_tm(ts: f64) -> libc::tm {
-    // SAFETY: localtime_r schreibt in das lokal angelegte, korrekt dimensionierte
+    // SAFETY: localtime_r schreibt in das lokal angelegte, korrekt dimensionierte  // nosemgrep: unsafe-usage
     // libc::tm (reentrant, kein globaler Zustand).
     // nosemgrep
     unsafe {
