@@ -232,7 +232,8 @@ fn read_marker(now: f64) -> Option<Value> {
         return None;
     };
     // SAFETY: open() mit O_NOFOLLOW auf den geprüften Marker-Pfad, liefert nur einen fd.
-    let fd = unsafe { // nosemgrep
+    let fd = unsafe {
+        // nosemgrep
         let c = std::ffi::CString::new(marker.as_bytes()).unwrap();
         libc::open(
             c.as_ptr(),
@@ -246,7 +247,8 @@ fn read_marker(now: f64) -> Option<Value> {
     let res: Result<Value, &str> = (|| {
         // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte
         // libc::stat; fd ist der per open(O_NOFOLLOW) geöffnete Deskriptor.
-        unsafe { // nosemgrep
+        unsafe {
+            // nosemgrep
             let mut st: libc::stat = std::mem::zeroed();
             if libc::fstat(fd, &mut st) != 0
                 || (st.st_mode & libc::S_IFMT) != libc::S_IFREG
@@ -259,8 +261,8 @@ fn read_marker(now: f64) -> Option<Value> {
         let mut raw = vec![0u8; MARKER_MAX_BYTES + 1];
         // SAFETY: read() füllt höchstens raw.len() Bytes in den reservierten Puffer;
         // das Ergebnis wird auf n gekürzt.
-        let n = unsafe { libc::read(fd, raw.as_mut_ptr() as *mut _, raw.len()) }; // nosemgrep
         // SAFETY: close() auf den offenen, lokalen fd (genau einmal).
+        let n = unsafe { libc::read(fd, raw.as_mut_ptr() as *mut _, raw.len()) }; // nosemgrep
         unsafe { libc::close(fd) }; // nosemgrep
         if n < 0 {
             return Err("Lesefehler");

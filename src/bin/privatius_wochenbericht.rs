@@ -86,7 +86,8 @@ fn sh(cmd: &[&str], timeout: u64) -> String {
 fn local_tm(ts: f64) -> libc::tm {
     // SAFETY: localtime_r schreibt in das lokal angelegte, korrekt dimensionierte
     // libc::tm (reentrant, kein globaler Zustand).
-    unsafe { // nosemgrep
+    unsafe {
+        // nosemgrep
         let t = ts as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&t, &mut tm);
@@ -110,7 +111,8 @@ fn fmt_dmy(tm: &libc::tm) -> String {
 fn iso_since(ts: f64) -> String {
     let tm = local_tm(ts);
     // SAFETY: Block enthält nur lokale Werte, keine Zeiger-Dereferenzierung.
-    let off = unsafe { // nosemgrep
+    let off = unsafe {
+        // nosemgrep
         let off = 0i32;
         let utc: libc::tm = std::mem::zeroed();
         let _ = utc;
@@ -1675,8 +1677,8 @@ fn senden(text: &str, level: &str) -> i32 {
 fn main() -> std::process::ExitCode {
     // Operator-CLI (per systemd/Timer), keine Fernangriffsfläche: Argumente sind
     // nur die internen Unterbefehle zum Selbst-Re-Exec (--brain-query etc.).
-    let args: Vec<String> = std::env::args().skip(1).collect(); // nosemgrep
     // Unterbefehle für setpriv (brain.db als Eigentümer der Datei)
+    let args: Vec<String> = std::env::args().skip(1).collect(); // nosemgrep
     if args.first().map(String::as_str) == Some("--brain-query") {
         if args.len() == 4 {
             let since: f64 = args[2].parse().unwrap_or(0.0);
