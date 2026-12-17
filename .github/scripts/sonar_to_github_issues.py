@@ -15,12 +15,12 @@ Environment variables:
   MAX_NEW           Maximum number of GitHub issues to create per run
 """
 
+import http.client
 import json
 import os
 import sys
 import time
 import urllib.parse
-import urllib.request
 
 SONAR_HOST = "https://sonarcloud.io"
 GITHUB_API = "https://api.github.com"
@@ -50,19 +50,27 @@ def die(msg):
     sys.exit(1)
 
 
-def http_json(url, headers=None):
-    # Einzige Anlaufstelle fuer alle Aufrufe. Hosts sind Konstanten (SonarCloud/GitHub-API),
-    # Query-Parameter stammen aus der Workflow-Umgebung. Schema-Guard vor jedem Aufruf;
-    # die darunterliegende urlopen-Zeile ist damit bewertet und akzeptiert.
-    if not url.startswith("https://"):
+def http_json(url, payload=None, method="GET", headers=None):
+    # Einzige Anlaufstelle fuer alle API-Aufrufe. Hosts sind Konstanten (SonarCloud/GitHub-API),
+    # Query-Parameter stammen aus der Workflow-Umgebung. Nur HTTPS, http.client statt urllib.
+    teile = urllib.parse.urlsplit(url)
+    if teile.scheme != "https":
         die(f"Verweigere Nicht-HTTPS-URL: {url}")
-    req = urllib.request.Request(url, headers=headers or {})
+    ziel = teile.path or "/"
+    if teile.query:
+        ziel += f"?{teile.query}"
+    verbindung = http.client.HTTPSConnection(teile.hostname, timeout=60)
     try:
-        with urllib.request.urlopen(req) as resp:  # nosec B310  # nosemgrep
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", "replace")
-        die(f"{e.code} from {url}: {body[:500]}")
+        kopf = {"User-Agent": "ble1st-labs-ci-issue-sync"}
+        kopf.update(headers or {})
+        verbindung.request(method, ziel, body=payload, headers=kopf)
+        antwort = verbindung.getresponse()
+        raw = antwort.read().decode("utf-8", "replace")
+        if antwort.status >= 400:
+            die(f"HTTP {antwort.status} von {url}: {raw[:500]}")
+        return json.loads(raw) if raw else {}
+    finally:
+        verbindung.close()
 
 
 def fetch_sonar_issues():
@@ -109,12 +117,7 @@ def existing_github_issues():
     page = 1
     while True:
         page_url = f"{url}&page={page}"
-        req = urllib.request.Request(page_url, headers={"Authorization": f"Bearer {GH_TOKEN}"})
-        try:
-            with urllib.request.urlopen(req) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            die(f"{e.code} from GitHub API: {e.read().decode('utf-8', 'replace')[:500]}")
+        data = http_json(page_url, headers={"Authorization": f"Bearer {GH_TOKEN}"})
         if not data:
             break
         for issue in data:
@@ -177,24 +180,14 @@ def github_headers():
 def create_github_issue(title, body, labels):
     url = f"{GITHUB_API}/repos/{REPO}/issues"
     payload = json.dumps({"title": title, "body": body, "labels": labels}).encode()
-    req = urllib.request.Request(url, data=payload, method="POST", headers=github_headers())
-    try:
-        with urllib.request.urlopen(req) as resp:
-            return json.loads(resp.read().decode("utf-8"))["number"]
-    except urllib.error.HTTPError as e:
-        die(f"{e.code} creating issue: {e.read().decode('utf-8', 'replace')[:500]}")
+    return http_json(url, payload, "POST", github_headers())["number"]
 
 
 def close_github_issue(number):
     url = f"{GITHUB_API}/repos/{REPO}/issues/{number}"
     payload = json.dumps({"state": "closed"}).encode()
-    req = urllib.request.Request(url, data=payload, method="PATCH", headers=github_headers())
-    try:
-        with urllib.request.urlopen(req) as resp:
-            resp.read()
-        return number
-    except urllib.error.HTTPError as e:
-        die(f"{e.code} closing issue #{number}: {e.read().decode('utf-8', 'replace')[:500]}")
+    http_json(url, payload, "PATCH", github_headers())
+    return number
 
 
 def main():
