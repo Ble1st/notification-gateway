@@ -183,7 +183,7 @@ def main():
                                                "signal_broker.py"))
         # Test-Skript: Aufruf aus fester Positivliste (Default/Env des Testers),
         # shlex-getrennt, kein Shell-Aufruf, keine Fernangriffsfläche.
-        procs.append(subprocess.Popen(  # nosemgrep
+        procs.append(subprocess.Popen(  # nosemgrep # nosec B603
             broker_cmd,  # nosemgrep
             env=dict(os.environ, SIGNAL_BROKER_CONFIG=broker_cfg),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))

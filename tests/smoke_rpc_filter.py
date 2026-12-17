@@ -35,7 +35,7 @@ d = tempfile.mkdtemp()
 p = os.path.join(d, "filter.json")
 open(p,"w").write(json.dumps(cfg))
 # Test-Skript: FILTER aus fester Positivliste (Default/CLI des Testers), kein Shell-Aufruf.
-proc = subprocess.Popen([FILTER], env=dict(os.environ, SIGNAL_RPC_FILTER_CONFIG=p),  # nosemgrep
+proc = subprocess.Popen([FILTER], env=dict(os.environ, SIGNAL_RPC_FILTER_CONFIG=p),  # nosemgrep # nosec B603
                         stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)  # nosemgrep
 time.sleep(0.7)
 

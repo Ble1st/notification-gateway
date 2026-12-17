@@ -206,7 +206,7 @@ def main():
     # --- 1) --check-config ---
     # Test-Skript: BIN/Argumente stammen aus fester Positivliste (Default/CLI des
     # Testers), kein Shell-Aufruf, keine Fernangriffsfläche.
-    r = subprocess.run([BIN, "--check-config"], env={**os.environ, "EMAIL_GATEWAY_CFG": str(cfgp)},  # nosemgrep
+    r = subprocess.run([BIN, "--check-config"], env={**os.environ, "EMAIL_GATEWAY_CFG": str(cfgp)},  # nosemgrep # nosec B603
                        capture_output=True, text=True)
     check("check-config ok", r.returncode == 0, r.stderr)
 
@@ -214,7 +214,7 @@ def main():
     eml = tmp / "mail.eml"
     eml.write_text("From: chef@example.net\nSubject: ALARM Wasser\n\nDer Keller laeuft voll.\n")
     # Test-Skript: Argumente aus fester Positivliste (BIN, Testdatei im tmpdir).
-    r = subprocess.run([BIN, "--inject-mail", str(eml)], env={  # nosemgrep
+    r = subprocess.run([BIN, "--inject-mail", str(eml)], env={  # nosemgrep # nosec B603
         **os.environ, "EMAIL_GATEWAY_CFG": str(cfgp), "STATE_DIRECTORY": str(state)},
         capture_output=True, text=True)
     check("inject-mail erlaubter Absender", r.returncode == 0, r.stderr)
@@ -224,7 +224,7 @@ def main():
     eml2 = tmp / "boese.eml"
     eml2.write_text("From: spam@example.net\nSubject: Gewinn\n\nSie haben gewonnen.\n")
     # Test-Skript: Argumente aus fester Positivliste (BIN, Testdatei im tmpdir).
-    r = subprocess.run([BIN, "--inject-mail", str(eml2)], env={  # nosemgrep
+    r = subprocess.run([BIN, "--inject-mail", str(eml2)], env={  # nosemgrep # nosec B603
         **os.environ, "EMAIL_GATEWAY_CFG": str(cfgp), "STATE_DIRECTORY": str(state)},
         capture_output=True, text=True)
     check("inject-mail unzulaessiger Absender abgewiesen", r.returncode == 3, str(r.returncode))
@@ -234,7 +234,7 @@ def main():
     env = {**os.environ, "EMAIL_GATEWAY_CFG": str(cfgp), "STATE_DIRECTORY": str(state),
            "EMAIL_PASSWORD": "geheim"}  # nosec B105
     # Test-Skript: BIN aus fester Positivliste (Default/CLI des Testers).
-    daemon = subprocess.Popen([BIN], env=env)  # nosemgrep
+    daemon = subprocess.Popen([BIN], env=env)  # nosemgrep # nosec B603
     time.sleep(1.0)
 
     try:
