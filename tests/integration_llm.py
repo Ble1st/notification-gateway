@@ -215,8 +215,8 @@ def main():
         cmd = shlex.split(os.environ.get("LLMPROXY_CMD") or f"{sys.executable} -I -B {LLMPROXY}")
         # Test-Skript: Aufruf aus fester Positivliste (Default/Env des Testers),
         # shlex-getrennt, kein Shell-Aufruf, keine Fernangriffsfläche.
-        procs.append(subprocess.Popen(  # nosemgrep
-            cmd,  # nosemgrep
+        procs.append(subprocess.Popen(  # nosemgrep # nosec B603
+            cmd,  # nosemgrep # nosec B603
             env=dict(os.environ, LLMPROXY_CONFIG=llm_cfg, LLMPROXY_SECRETS_DIR=sec),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
