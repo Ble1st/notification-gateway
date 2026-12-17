@@ -1,0 +1,85 @@
+# Ablegen unter: .github/workflows/codacy-sync.yml
+name: Codacy -> GitHub Issues
+on:
+  schedule:
+    - cron: "17 4 * * *"   # täglich, Zeit in UTC
+  workflow_dispatch:        # manueller Start
+permissions:
+  issues: write
+concurrency: codacy-sync
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: python
+        env:
+          CODACY_API_TOKEN: ${{ secrets.CODACY_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          LEVELS: "Error,High"   # möglich: Error,High,Warning,Info
+          MAX_NEW: "30"          # max. neue Issues pro Lauf
+        run: |
+          import json, os, re, time, urllib.parse, urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          owner, name = repo.split("/")
+          levels = os.environ["LEVELS"].split(",")
+          LABEL = "codacy"
+
+          def call(url, headers, data=None, method=None):
+              body = None if data is None else json.dumps(data).encode()
+              headers = {**headers, "Content-Type": "application/json", "Accept": "application/json"}
+              req = urllib.request.Request(url, body, headers, method=method)
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  return json.load(r)
+
+          def codacy():
+              url = f"https://app.codacy.com/api/v3/analysis/organizations/gh/{owner}/repositories/{name}/issues/search"
+              cursor = None
+              while True:
+                  q = {"limit": 100, **({"cursor": cursor} if cursor else {})}
+                  res = call(url + "?" + urllib.parse.urlencode(q),
+                             {"api-token": os.environ["CODACY_API_TOKEN"]}, {"levels": levels})
+                  yield from res["data"]
+                  cursor = res.get("pagination", {}).get("cursor")
+                  if not cursor:
+                      return
+
+          def gh(path, data=None, method=None):
+              return call(f"https://api.github.com/repos/{repo}{path}",
+                          {"Authorization": "Bearer " + os.environ["GH_TOKEN"]}, data, method)
+
+          existing, page = {}, 1
+          while True:
+              batch = gh(f"/issues?labels={LABEL}&state=all&per_page=100&page={page}")
+              for i in batch:
+                  m = re.search(r"<!-- codacy:(\S+) -->", i.get("body") or "")
+                  if m:
+                      existing[m.group(1)] = i
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          found = {str(i["issueId"]): i for i in codacy()}
+
+          created = 0
+          for key, i in found.items():
+              if key in existing or created >= int(os.environ["MAX_NEW"]):
+                  continue
+              p = i["patternInfo"]
+              msg = i["message"].replace("`", "'")
+              title = f"[Codacy] {msg[:80]} ({i['filePath']}:{i['lineNumber']})".replace("@", "(at)")
+              body = (f"<!-- codacy:{key} -->\n```\n{msg}\n```\n"
+                      f"- Datei: `{i['filePath']}` Zeile {i['lineNumber']}\n"
+                      f"- Regel: `{p['id']}`\n- Level: {p.get('level') or p.get('severityLevel')}\n")
+              gh("/issues", {"title": title[:250], "body": body, "labels": [LABEL]})
+              created += 1
+              time.sleep(2)
+
+          closed = 0
+          if found:  # bei leerer Antwort sicherheitshalber nichts schließen
+              for key, i in existing.items():
+                  if i["state"] == "open" and key not in found:
+                      gh(f"/issues/{i['number']}", {"state": "closed"}, "PATCH")
+                      closed += 1
+                      time.sleep(1)
+          print(f"Codacy: {len(found)}, neu: {created}, geschlossen: {closed}")
