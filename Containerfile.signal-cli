@@ -3,7 +3,10 @@
 # signal-cli 0.14.x (native) als User signal, JSON-RPC auf Unix-Socket.
 # Der Socket liegt im geteilten Verzeichnis /run/sockets (Pod-Volume),
 # gemeinsam mit signal-broker (siehe deploy/*.container).
-FROM eclipse-temurin:21-jre-jammy
+# 2026-12-18 (#79): Upstream hat den Asset -Linux.tar.gz geloescht und durch einen
+# Neubau ersetzt (libsignal 0.90.0, Class-File-Version 69) - er braucht Java 25.
+# Noble als Basis scheitert am vordefinierten User 1000 (groupadd -g 1000), Jammy geht.
+FROM eclipse-temurin:25-jre-jammy
 
 ARG SIGNAL_CLI_VERSION=0.14.2
 ARG SIGNAL_CLI_SHA256=ae2bbc6fc6689a8ab23d57e637d7e9cdbb4342937bdb1b54d4cf6b5640df1e0d
@@ -17,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && echo "${SIGNAL_CLI_SHA256}  /tmp/signal-cli.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/signal-cli.tar.gz --strip-components=1 -C /opt \
     && rm -f /tmp/signal-cli.tar.gz \
-    && ln -s /opt/lib/signal-cli-${SIGNAL_CLI_VERSION}.jar /opt/signal-cli.jar
+   
 
 USER 1000:1000
 VOLUME ["/var/lib/signal-cli"]
@@ -25,4 +28,4 @@ VOLUME ["/var/lib/signal-cli"]
 # libsignal entpackt sein JNI-.so und laedt es per mmap(PROT_EXEC):
 # java.io.tmpdir deshalb ins beschreibbare StateDirectory (wie auf dem Host).
 # SIGNAL_ACCOUNT kommt aus der .env (compose env_file), nicht ins Image.
-CMD ["/bin/sh", "-c", "exec java -Djava.io.tmpdir=/var/lib/signal-cli/tmp -jar /opt/signal-cli.jar --config /var/lib/signal-cli -a \"$SIGNAL_ACCOUNT\" daemon --socket /run/sockets/signal-cli.sock --http 127.0.0.1:8086 --ignore-stories"]
+CMD ["/bin/sh", "-c", "exec java -Djava.io.tmpdir=/var/lib/signal-cli/tmp -cp '/opt/lib/*' org.asamk.signal.Main --config /var/lib/signal-cli -a \"$SIGNAL_ACCOUNT\" daemon --socket /run/sockets/signal-cli.sock --http 127.0.0.1:8086 --ignore-stories"]
