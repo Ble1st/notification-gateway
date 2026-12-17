@@ -59,7 +59,9 @@ def http_json(url, payload=None, method="GET", headers=None):
     ziel = teile.path or "/"
     if teile.query:
         ziel += f"?{teile.query}"
-    verbindung = http.client.HTTPSConnection(teile.hostname, timeout=60)
+    # HTTPSConnection bewusst genutzt: Der Hostname ist durch die Schema-Pruefung oben auf
+    # die beiden Konstanten SonarCloud/GitHub begrenzt (Semgrep-Audit-Fund bewertet).
+    verbindung = http.client.HTTPSConnection(teile.hostname, timeout=60)  # nosemgrep
     try:
         kopf = {"User-Agent": "ble1st-labs-ci-issue-sync"}
         kopf.update(headers or {})
