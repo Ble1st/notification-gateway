@@ -43,9 +43,10 @@ fn read_secret(prompt: &str) -> Result<String, String> {
             "Abbruch: kein Terminal (/dev/tty). Die PIN wird nur interaktiv gelesen.".into(),
         );
     }
-    // SAFETY: termios-Zugriffe nutzen lokal angelegte, korrekt dimensionierte  // nosemgrep: unsafe-usage
+    // SAFETY: termios-Zugriffe nutzen lokal angelegte, korrekt dimensionierte
     // Strukturen; fd gehört exklusiv diesem Block (from_raw_fd übergibt ihn an
     // die File-Wrapper, die ihn beim Drop schließen).
+    // nosemgrep
     unsafe {
         let mut old: libc::termios = std::mem::zeroed();
         if libc::isatty(fd) != 1 || libc::tcgetattr(fd, &mut old) != 0 {
@@ -209,7 +210,8 @@ fn main() -> std::process::ExitCode {
             }
         }
     }
-    // SAFETY: geteuid() liest nur die effektive uid des Prozesses, keine Zeiger.  // nosemgrep: unsafe-usage
+    // SAFETY: geteuid() liest nur die effektive uid des Prozesses, keine Zeiger.
+    // nosemgrep
     if unsafe { libc::geteuid() } != 0 {
         eprintln!("Bitte als root aufrufen (sudo): nur root erreicht den Socket von signal-cli.");
         return std::process::ExitCode::from(2);

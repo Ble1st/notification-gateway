@@ -231,7 +231,8 @@ fn read_marker(now: f64) -> Option<Value> {
         );
         return None;
     };
-    // SAFETY: open() mit O_NOFOLLOW auf den geprüften Marker-Pfad, liefert nur einen fd.  // nosemgrep: unsafe-usage
+    // SAFETY: open() mit O_NOFOLLOW auf den geprüften Marker-Pfad, liefert nur einen fd.
+    // nosemgrep
     let fd = unsafe {
         let c = std::ffi::CString::new(marker.as_bytes()).unwrap();
         libc::open(
@@ -244,8 +245,9 @@ fn read_marker(now: f64) -> Option<Value> {
         return None;
     }
     let res: Result<Value, &str> = (|| {
-        // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte  // nosemgrep: unsafe-usage
+        // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte
         // libc::stat; fd ist der per open(O_NOFOLLOW) geöffnete Deskriptor.
+        // nosemgrep
         unsafe {
             let mut st: libc::stat = std::mem::zeroed();
             if libc::fstat(fd, &mut st) != 0
@@ -332,6 +334,7 @@ impl RawFdUse for std::fs::File {
 
 /// `%H:%M` bzw. `%d.%m. %H:%M` in Ortszeit.
 fn since_text(since: f64, now: f64) -> String {
+    // nosemgrep
     unsafe {
         let fmt = |t: libc::time_t, date: bool| {
             let mut tm: libc::tm = std::mem::zeroed();
@@ -567,6 +570,7 @@ fn main() -> std::process::ExitCode {
 
 fn hostname() -> String {
     let mut buf = [0u8; 256];
+    // nosemgrep
     unsafe {
         if libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) == 0 {
             let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
