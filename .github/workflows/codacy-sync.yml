@@ -76,10 +76,11 @@ jobs:
               time.sleep(2)
 
           closed = 0
-          if found:  # bei leerer Antwort sicherheitshalber nichts schließen
-              for key, i in existing.items():
-                  if i["state"] == "open" and key not in found:
-                      gh(f"/issues/{i['number']}", {"state": "closed"}, "PATCH")
-                      closed += 1
-                      time.sleep(1)
+          # call() stuerzt bei HTTP-Fehlern unbehandelt ab - eine leere Liste ist also echt,
+          # dann wird jetzt auch geschlossen (Leerantwort-Guard entfernt, wie im Sonar-Sync).
+          for key, i in existing.items():
+              if i["state"] == "open" and key not in found:
+                  gh(f"/issues/{i['number']}", {"state": "closed"}, "PATCH")
+                  closed += 1
+                  time.sleep(1)
           print(f"Codacy: {len(found)}, neu: {created}, geschlossen: {closed}")
