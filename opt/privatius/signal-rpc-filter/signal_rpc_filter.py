@@ -2325,7 +2325,9 @@ class FilterServer(ThreadingHTTPServer):
 
     def server_bind(self) -> None:
         # Ohne socket.getfqdn() aus HTTPServer.server_bind: kein DNS beim Start.
-        socketserver.TCPServer.server_bind(self)
+        # Bewusst plain HTTP: Upstream ist signal-cli auf Loopback (bietet kein TLS),
+        # verify_request() akzeptiert nur Loopback v4.
+        socketserver.TCPServer.server_bind(self)  # NOSONAR
         self.server_name, self.server_port = self.server_address[:2]
 
     def verify_request(self, request, client_address) -> bool:

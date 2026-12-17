@@ -84,10 +84,9 @@ fn sh(cmd: &[&str], timeout: u64) -> String {
 
 /// Ortszeit (Europe/Berlin) als (ts, yday-Quelle) für Datumsformatierung.
 fn local_tm(ts: f64) -> libc::tm {
-    // SAFETY: localtime_r schreibt in das lokal angelegte, korrekt dimensionierte
+    // SAFETY: localtime_r schreibt in das lokal angelegte, korrekt dimensionierte  // nosemgrep: unsafe-usage
     // libc::tm (reentrant, kein globaler Zustand).
     unsafe {
-        // nosemgrep
         let t = ts as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&t, &mut tm);
@@ -110,18 +109,7 @@ fn fmt_dmy(tm: &libc::tm) -> String {
 /// `%Y-%m-%d %H:%M:%S %z` für journalctl --since.
 fn iso_since(ts: f64) -> String {
     let tm = local_tm(ts);
-    // SAFETY: Block enthält nur lokale Werte, keine Zeiger-Dereferenzierung.
-    let off = unsafe {
-        // nosemgrep
-        let off = 0i32;
-        let utc: libc::tm = std::mem::zeroed();
-        let _ = utc;
-        // Offset aus localtime/gmtime-Differenz
-        let g = nwg::log::now_f64();
-        let _ = g;
-        off
-    };
-    let _ = off;
+    // Offset aus localtime/gmtime-Differenz
     let gm = utc_tm(ts);
     let diff_min =
         (tm.tm_yday - gm.tm_yday) * 1440 + (tm.tm_hour - gm.tm_hour) * 60 + (tm.tm_min - gm.tm_min);
