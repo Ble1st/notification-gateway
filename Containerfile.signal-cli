@@ -19,8 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && curl -fsSL --proto '=https' --proto-redir '=https' -o /tmp/signal-cli.tar.gz "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz" \
     && echo "${SIGNAL_CLI_SHA256}  /tmp/signal-cli.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/signal-cli.tar.gz --strip-components=1 -C /opt \
-    && rm -f /tmp/signal-cli.tar.gz \
-   
+    && rm -f /tmp/signal-cli.tar.gz
 
 USER 1000:1000
 VOLUME ["/var/lib/signal-cli"]
