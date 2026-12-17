@@ -16,7 +16,7 @@ jobs:
           CODACY_API_TOKEN: ${{ secrets.CODACY_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           LEVELS: "Error,High"   # möglich: Error,High,Warning,Info
-          MAX_NEW: "30"          # max. neue Issues pro Lauf
+          MAX_NEW: "200"          # max. neue Issues pro Lauf
         run: |
           import json, os, re, time, urllib.parse, urllib.request
 

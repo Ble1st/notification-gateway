@@ -34,7 +34,7 @@ GH_TOKEN = os.environ.get("GH_TOKEN", "")
 DRY_RUN = os.environ.get("DRY_RUN", "false").strip().lower() in ("1", "true", "yes")
 SONAR_TYPES = os.environ.get("SONAR_TYPES", "").strip()
 SONAR_SEVERITIES = os.environ.get("SONAR_SEVERITIES", "").strip()
-MAX_NEW = int(os.environ.get("MAX_NEW", "50") or "50")
+MAX_NEW = int(os.environ.get("MAX_NEW", "200") or "200")
 
 SEVERITY_LABELS = {
     "BLOCKER": "sonar: blocker",
