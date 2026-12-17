@@ -12,7 +12,10 @@ use std::io::Write;
 /// `None`-Werte werden wie in Python weggelassen.
 pub fn log(event: &str, kw: &[(&str, Option<Value>)]) {
     let mut rec = Map::new();
-    rec.insert("ts".into(), json!((epoch_ms() as f64 / 1000.0 * 1000.0).round() / 1000.0));
+    rec.insert(
+        "ts".into(),
+        json!((epoch_ms() as f64 / 1000.0 * 1000.0).round() / 1000.0),
+    );
     rec.insert("event".into(), Value::String(event.into()));
     let mut out = std::io::stdout().lock();
     for (k, v) in kw {
@@ -31,7 +34,12 @@ pub fn log(event: &str, kw: &[(&str, Option<Value>)]) {
 
 /// Wie [`log`], aber ohne `None`-Behandlung (alle Werte gesetzt).
 pub fn logv(event: &str, kw: &[(&str, Value)]) {
-    log(event, &kw.iter().map(|(k, v)| (*k, Some(v.clone()))).collect::<Vec<_>>());
+    log(
+        event,
+        &kw.iter()
+            .map(|(k, v)| (*k, Some(v.clone())))
+            .collect::<Vec<_>>(),
+    );
 }
 
 /// Wandlungszeit in Sekunden (wie `time.time()`).

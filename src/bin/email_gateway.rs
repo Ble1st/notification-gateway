@@ -144,29 +144,80 @@ impl Cfg {
     fn load() -> Result<Cfg, String> {
         let pfad = std::env::var("EMAIL_GATEWAY_CFG")
             .unwrap_or_else(|_| "/opt/privatius/email-gateway/email-gateway.json".into());
-        let roh = std::fs::read_to_string(&pfad).map_err(|e| format!("Konfiguration {pfad}: {e}"))?;
+        let roh =
+            std::fs::read_to_string(&pfad).map_err(|e| format!("Konfiguration {pfad}: {e}"))?;
         let v = parse_strict(&roh).map_err(|e| format!("Konfiguration kein strict-JSON: {e}"))?;
         let c = Cfg {
-            socket: v.get("socket").and_then(Value::as_str).unwrap_or("/run/email-gateway/notify.sock").to_string(),
-            feed_socket: v.get("feed_socket").and_then(Value::as_str).unwrap_or("/run/email-gateway/feed.sock").to_string(),
+            socket: v
+                .get("socket")
+                .and_then(Value::as_str)
+                .unwrap_or("/run/email-gateway/notify.sock")
+                .to_string(),
+            feed_socket: v
+                .get("feed_socket")
+                .and_then(Value::as_str)
+                .unwrap_or("/run/email-gateway/feed.sock")
+                .to_string(),
             inbox_uid: v.get("inbox_uid").and_then(Value::as_u64),
-            feed_user: v.get("feed_user").and_then(Value::as_str).unwrap_or("hermes").to_string(),
-            smtp_host: v.get("smtp_host").and_then(Value::as_str).unwrap_or_default().to_string(),
+            feed_user: v
+                .get("feed_user")
+                .and_then(Value::as_str)
+                .unwrap_or("hermes")
+                .to_string(),
+            smtp_host: v
+                .get("smtp_host")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
             smtp_port: v.get("smtp_port").and_then(Value::as_u64).unwrap_or(587) as u16,
-            smtp_user: v.get("smtp_user").and_then(Value::as_str).unwrap_or_default().to_string(),
-            smtp_from: v.get("smtp_from").and_then(Value::as_str).unwrap_or_default().to_string(),
-            allow_insecure: v.get("allow_insecure").and_then(Value::as_bool).unwrap_or(false),
-            imap_host: v.get("imap_host").and_then(Value::as_str).unwrap_or_default().to_string(),
+            smtp_user: v
+                .get("smtp_user")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            smtp_from: v
+                .get("smtp_from")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            allow_insecure: v
+                .get("allow_insecure")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            imap_host: v
+                .get("imap_host")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
             imap_port: v.get("imap_port").and_then(Value::as_u64).unwrap_or(993) as u16,
-            imap_user: v.get("imap_user").and_then(Value::as_str).unwrap_or_default().to_string(),
-            imap_mailbox: v.get("imap_mailbox").and_then(Value::as_str).unwrap_or("INBOX").to_string(),
+            imap_user: v
+                .get("imap_user")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            imap_mailbox: v
+                .get("imap_mailbox")
+                .and_then(Value::as_str)
+                .unwrap_or("INBOX")
+                .to_string(),
             poll_s: v.get("poll_s").and_then(Value::as_f64).unwrap_or(60.0),
             allowed_to: str_liste(&v, "allowed_to"),
             allowed_from: str_liste(&v, "allowed_from"),
             confirm_numbers: str_liste(&v, "confirm_numbers"),
-            confirm_socket: v.get("confirm_socket").and_then(Value::as_str).unwrap_or("/run/signal-rpc-filter-feed/feed.sock").to_string(),
-            broker_socket: v.get("broker_socket").and_then(Value::as_str).unwrap_or("/run/signal-broker/notify.sock").to_string(),
-            confirm_timeout_s: v.get("confirm_timeout_s").and_then(Value::as_f64).unwrap_or(600.0),
+            confirm_socket: v
+                .get("confirm_socket")
+                .and_then(Value::as_str)
+                .unwrap_or("/run/signal-rpc-filter-feed/feed.sock")
+                .to_string(),
+            broker_socket: v
+                .get("broker_socket")
+                .and_then(Value::as_str)
+                .unwrap_or("/run/signal-broker/notify.sock")
+                .to_string(),
+            confirm_timeout_s: v
+                .get("confirm_timeout_s")
+                .and_then(Value::as_f64)
+                .unwrap_or(600.0),
             forward_warn_prefix: str_liste(&v, "forward_warn_prefix"),
         };
         if c.smtp_host.is_empty() {
@@ -198,7 +249,11 @@ impl Cfg {
 fn str_liste(v: &Value, key: &str) -> Vec<String> {
     v.get(key)
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -224,7 +279,9 @@ fn lade_passwort() -> Result<String, String> {
             }
         }
     }
-    std::env::var("EMAIL_PASSWORD").map_err(|_| "kein Passwort (CREDENTIALS_DIRECTORY/email-password oder EMAIL_PASSWORD)".into())
+    std::env::var("EMAIL_PASSWORD").map_err(|_| {
+        "kein Passwort (CREDENTIALS_DIRECTORY/email-password oder EMAIL_PASSWORD)".into()
+    })
 }
 
 // ============================================================================
@@ -303,20 +360,36 @@ impl Pending {
                             v.get("text").and_then(Value::as_str),
                             v.get("ts").and_then(Value::as_f64),
                         ) {
-                            map.insert(tok, Entwurf { to: to.into(), subject: subject.into(), text: text.into(), ts });
+                            map.insert(
+                                tok,
+                                Entwurf {
+                                    to: to.into(),
+                                    subject: subject.into(),
+                                    text: text.into(),
+                                    ts,
+                                },
+                            );
                         }
                     }
                 }
             }
         }
-        Pending { map: Mutex::new(map), dir }
+        Pending {
+            map: Mutex::new(map),
+            dir,
+        }
     }
 
     /// Neuen Entwurf anlegen (Token 6 Hex-Zeichen aus /dev/urandom) und
     /// persistieren. → Token.
     fn neu(&self, to: &str, subject: &str, text: &str) -> String {
         let tok = urandom_hex(3);
-        let e = Entwurf { to: to.into(), subject: subject.into(), text: text.into(), ts: now_f64() };
+        let e = Entwurf {
+            to: to.into(),
+            subject: subject.into(),
+            text: text.into(),
+            ts: now_f64(),
+        };
         let pfad = self.dir.join(format!("{tok}.json"));
         let v = json!({"to": e.to, "subject": e.subject, "text": e.text, "ts": e.ts});
         let _ = std::fs::write(&pfad, v.to_string());
@@ -335,7 +408,11 @@ impl Pending {
     fn abgelaufen(&self, dauer: f64) -> Vec<String> {
         let jetzt = now_f64();
         let mut map = self.map.lock().unwrap();
-        let alt: Vec<String> = map.iter().filter(|(_, e)| jetzt - e.ts > dauer).map(|(k, _)| k.clone()).collect();
+        let alt: Vec<String> = map
+            .iter()
+            .filter(|(_, e)| jetzt - e.ts > dauer)
+            .map(|(k, _)| k.clone())
+            .collect();
         for tok in &alt {
             map.remove(tok);
             let _ = std::fs::remove_file(self.dir.join(format!("{tok}.json")));
@@ -355,9 +432,12 @@ fn broker_sende(socket: &str, text: &str, level: &str) -> Result<Value, String> 
     let req = json!({"text": text, "level": level});
     let zeile = format!("{}\n", req);
     let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
-    s.write_all(zeile.as_bytes()).map_err(|e| format!("senden: {e}"))?;
+    s.write_all(zeile.as_bytes())
+        .map_err(|e| format!("senden: {e}"))?;
     let mut lr = LineReader::new();
-    let antwort = lr.readline(&mut s, 65536, 10.0).map_err(|e| format!("Antwort: {e}"))?;
+    let antwort = lr
+        .readline(&mut s, 65536, 10.0)
+        .map_err(|e| format!("Antwort: {e}"))?;
     let b = antwort.ok_or("Broker: keine Antwort")?;
     parse_strict(std::str::from_utf8(&b).map_err(|_| "Antwort kein UTF-8".to_string())?)
         .map_err(|e| format!("Antwort kein strict-JSON: {e}"))
@@ -365,7 +445,9 @@ fn broker_sende(socket: &str, text: &str, level: &str) -> Result<Value, String> 
 
 /// `user@host` in eine lettre-Adresse zerlegen (keine Anzeigenamen).
 fn addr(s: &str) -> Result<lettre::Address, String> {
-    let (u, d) = s.split_once('@').ok_or_else(|| format!("Adresse ohne @: {s}"))?;
+    let (u, d) = s
+        .split_once('@')
+        .ok_or_else(|| format!("Adresse ohne @: {s}"))?;
     lettre::Address::new(u, d).map_err(|e| format!("Adresse {s} ungültig: {e}"))
 }
 
@@ -395,7 +477,9 @@ fn smtp_sende(cfg: &Cfg, pw: &str, to: &str, subject: &str, text: &str) -> Resul
     let mut tr = if cfg.allow_insecure {
         SmtpTransport::builder_dangerous(cfg.smtp_host.clone()).port(cfg.smtp_port)
     } else {
-        SmtpTransport::starttls_relay(&cfg.smtp_host).map_err(|e| format!("STARTTLS: {e}"))?.port(cfg.smtp_port)
+        SmtpTransport::starttls_relay(&cfg.smtp_host)
+            .map_err(|e| format!("STARTTLS: {e}"))?
+            .port(cfg.smtp_port)
     };
     tr = tr.credentials(Credentials::new(cfg.smtp_user.clone(), pw.to_string()));
     let tr = tr.build();
@@ -409,12 +493,20 @@ fn smtp_sende(cfg: &Cfg, pw: &str, to: &str, subject: &str, text: &str) -> Resul
 /// Geparste E-Mail: (Absender, Betreff, text/plain-Text, Anzahl Anhänge).
 fn eml_parsen(bytes: &[u8]) -> Result<(String, String, String, usize), String> {
     use mail_parser::{Address, MessageParser};
-    let msg = MessageParser::default().parse(bytes).ok_or("EML nicht parsebar")?;
+    let msg = MessageParser::default()
+        .parse(bytes)
+        .ok_or("EML nicht parsebar")?;
     let von = msg
         .from()
         .and_then(|a| match a {
-            Address::List(l) => l.first().and_then(|x| x.address.as_ref()).map(|c| c.to_string()),
-            Address::Group(g) => g.first().and_then(|grp| grp.addresses.first().and_then(|x| x.address.as_ref())).map(|c| c.to_string()),
+            Address::List(l) => l
+                .first()
+                .and_then(|x| x.address.as_ref())
+                .map(|c| c.to_string()),
+            Address::Group(g) => g
+                .first()
+                .and_then(|grp| grp.addresses.first().and_then(|x| x.address.as_ref()))
+                .map(|c| c.to_string()),
         })
         .unwrap_or_default();
     let betreff = msg.subject().unwrap_or_default().to_string();
@@ -447,7 +539,10 @@ fn posteingang_merken(von: &str, betreff: &str, text: &str, anhaenge: usize, ts:
     l.drain(..weg);
     let pfad = zustand_dir().join("posteingang.json");
     let tmp = zustand_dir().join("posteingang.json.neu");
-    if std::fs::write(&tmp, Value::Array(l).to_string()).and_then(|_| std::fs::rename(&tmp, &pfad)).is_err() {
+    if std::fs::write(&tmp, Value::Array(l).to_string())
+        .and_then(|_| std::fs::rename(&tmp, &pfad))
+        .is_err()
+    {
         log("posteingang", &[("ok", Some(json!(false)))]);
     }
 }
@@ -458,7 +553,11 @@ fn posteingang_op(inbox_uid: Option<u64>, v: &Value, uid: u32) -> Value {
         log("posteingang_abgelehnt", &[("uid", Some(json!(uid)))]);
         return json!({"ok": false, "error": "nicht erlaubt"});
     }
-    let n = v.get("anzahl").and_then(Value::as_u64).unwrap_or(5).clamp(1, POSTEINGANG_MAX as u64) as usize;
+    let n = v
+        .get("anzahl")
+        .and_then(Value::as_u64)
+        .unwrap_or(5)
+        .clamp(1, POSTEINGANG_MAX as u64) as usize;
     let _g = POSTEINGANG.lock().unwrap();
     let mails: Vec<Value> = posteingang_lesen().into_iter().rev().take(n).collect();
     json!({"ok": true, "mails": mails})
@@ -470,14 +569,27 @@ mod posteingang_tests {
     #[test]
     fn nur_eingetragene_uid() {
         assert_eq!(posteingang_op(None, &json!({}), 10000)["ok"], json!(false));
-        assert_eq!(posteingang_op(Some(10000), &json!({}), 1000)["ok"], json!(false));
-        assert_eq!(posteingang_op(Some(10000), &json!({}), 10000)["ok"], json!(true));
+        assert_eq!(
+            posteingang_op(Some(10000), &json!({}), 1000)["ok"],
+            json!(false)
+        );
+        assert_eq!(
+            posteingang_op(Some(10000), &json!({}), 10000)["ok"],
+            json!(true)
+        );
     }
 }
 
 /// Eine erlaubte Mail weitergeben: an den signal-broker (level warn bei
 /// Betreff-Präfix) und an alle Hermes-Feed-Clients. → Ok.
-fn verarbeite_eingang(cfg: &Cfg, hub: &FeedHub, von: &str, betreff: &str, text: &str, anhaenge: usize) -> Result<(), String> {
+fn verarbeite_eingang(
+    cfg: &Cfg,
+    hub: &FeedHub,
+    von: &str,
+    betreff: &str,
+    text: &str,
+    anhaenge: usize,
+) -> Result<(), String> {
     let pats = muster();
     let text = sanitize(text, TEXT_MAX, pats);
     let betreff_s = sanitize(betreff, BETREFF_MAX, pats);
@@ -490,7 +602,11 @@ fn verarbeite_eingang(cfg: &Cfg, hub: &FeedHub, von: &str, betreff: &str, text: 
     } else {
         "info"
     };
-    let kurz: String = if text.len() > 4000 { text.chars().take(4000).collect() } else { text.clone() };
+    let kurz: String = if text.len() > 4000 {
+        text.chars().take(4000).collect()
+    } else {
+        text.clone()
+    };
     let zeile = format!("E-Mail von {von} | {betreff_s}\n{kurz}");
     broker_sende(&cfg.broker_socket, &zeile, level)?;
     let ts = now_f64();
@@ -516,13 +632,25 @@ const ABLEHNUNG_ZEICHEN: usize = 100;
 const ABLEHNUNG_PRO_STUNDE: usize = 5;
 
 fn einzeilig(s: &str, max: usize) -> String {
-    let t = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
-    t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
+    let t = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>();
+    t.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(max)
+        .collect()
 }
 
 fn ablehnung_text(von: &str, betreff: &str, text: &str) -> String {
     let pats = muster();
-    let inhalt = if text.trim().is_empty() { betreff } else { text };
+    let inhalt = if text.trim().is_empty() {
+        betreff
+    } else {
+        text
+    };
     format!(
         "E-Mail verworfen (Absender nicht erlaubt): {}\n„{}“",
         einzeilig(&sanitize(von, BETREFF_MAX, pats), 100),
@@ -541,7 +669,9 @@ fn ablehnung_frei(zeiten: &mut Vec<f64>, jetzt: f64) -> Option<bool> {
 }
 
 fn ablehnung_melden(cfg: &Cfg, zeiten: &mut Vec<f64>, von: &str, betreff: &str, text: &str) {
-    let Some(letzter) = ablehnung_frei(zeiten, now_f64()) else { return };
+    let Some(letzter) = ablehnung_frei(zeiten, now_f64()) else {
+        return;
+    };
     let mut z = ablehnung_text(von, betreff, text);
     if letzter {
         z.push_str("\n(Weitere verworfene Mails melde ich für bis zu eine Stunde nicht.)");
@@ -556,7 +686,11 @@ mod ablehnung_tests {
     use super::*;
     #[test]
     fn kurz_und_einzeilig() {
-        let t = ablehnung_text("a@b.de\nx", "Betreff", &format!("Hallo\r\n/jaemail abc {}", "ä".repeat(300)));
+        let t = ablehnung_text(
+            "a@b.de\nx",
+            "Betreff",
+            &format!("Hallo\r\n/jaemail abc {}", "ä".repeat(300)),
+        );
         assert_eq!(t.lines().count(), 2);
         let inhalt = t.lines().nth(1).unwrap();
         assert!(inhalt.starts_with("„Hallo /jaemail abc"));
@@ -567,7 +701,17 @@ mod ablehnung_tests {
     fn hoechstens_fuenf_pro_stunde() {
         let mut z = Vec::new();
         let r: Vec<_> = (0..6).map(|i| ablehnung_frei(&mut z, i as f64)).collect();
-        assert_eq!(r, [Some(false), Some(false), Some(false), Some(false), Some(true), None]);
+        assert_eq!(
+            r,
+            [
+                Some(false),
+                Some(false),
+                Some(false),
+                Some(false),
+                Some(true),
+                None
+            ]
+        );
         assert_eq!(ablehnung_frei(&mut z, 3601.0), Some(false));
     }
 }
@@ -580,32 +724,50 @@ mod ablehnung_tests {
 /// (nur Loopback-Tests), sonst IMAPS über rustls.
 fn imap_runde(cfg: &Cfg, pw: &str, letzt: u32) -> Result<(u32, Vec<Vec<u8>>), String> {
     let roh: Box<dyn ImapStream> = if cfg.allow_insecure {
-        Box::new(TcpStream::connect((cfg.imap_host.as_str(), cfg.imap_port)).map_err(|e| format!("IMAP-Verbindung: {e}"))?)
+        Box::new(
+            TcpStream::connect((cfg.imap_host.as_str(), cfg.imap_port))
+                .map_err(|e| format!("IMAP-Verbindung: {e}"))?,
+        )
     } else {
-        let tcp = TcpStream::connect((cfg.imap_host.as_str(), cfg.imap_port)).map_err(|e| format!("IMAP-Verbindung: {e}"))?;
+        let tcp = TcpStream::connect((cfg.imap_host.as_str(), cfg.imap_port))
+            .map_err(|e| format!("IMAP-Verbindung: {e}"))?;
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let conf = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
-        let name = rustls::pki_types::ServerName::try_from(cfg.imap_host.clone()).map_err(|_| "IMAP-Host kein gültiger ServerName".to_string())?;
-        let conn = rustls::ClientConnection::new(std::sync::Arc::new(conf), name).map_err(|e| format!("TLS: {e}"))?;
+        let conf = rustls::ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let name = rustls::pki_types::ServerName::try_from(cfg.imap_host.clone())
+            .map_err(|_| "IMAP-Host kein gültiger ServerName".to_string())?;
+        let conn = rustls::ClientConnection::new(std::sync::Arc::new(conf), name)
+            .map_err(|e| format!("TLS: {e}"))?;
         Box::new(rustls::StreamOwned::new(conn, tcp))
     };
     let client = imap::Client::new(roh);
-    let mut session = client.login(&cfg.imap_user, pw).map_err(|e| format!("IMAP-Login: {}", e.0))?;
-    session.select(&cfg.imap_mailbox).map_err(|e| format!("IMAP-Postfach: {e}"))?;
+    let mut session = client
+        .login(&cfg.imap_user, pw)
+        .map_err(|e| format!("IMAP-Login: {}", e.0))?;
+    session
+        .select(&cfg.imap_mailbox)
+        .map_err(|e| format!("IMAP-Postfach: {e}"))?;
     let such = format!("UID {}:*", letzt + 1);
-    let uids = session.uid_search(&such).map_err(|e| format!("IMAP-Suche: {e}"))?;
+    let uids = session
+        .uid_search(&such)
+        .map_err(|e| format!("IMAP-Suche: {e}"))?;
     let mut neue: Vec<Vec<u8>> = Vec::new();
     let mut hoechste = letzt;
     for uid in uids {
         if uid <= letzt {
             continue;
         }
-        let fetches = session.uid_fetch(uid.to_string(), "(BODY.PEEK[])").map_err(|e| format!("IMAP-Fetch: {e}"))?;
+        let fetches = session
+            .uid_fetch(uid.to_string(), "(BODY.PEEK[])")
+            .map_err(|e| format!("IMAP-Fetch: {e}"))?;
         if let Some(b) = fetches.iter().next().and_then(|f| f.body()) {
             neue.push(b.to_vec());
         }
-        session.uid_store(uid.to_string(), "+FLAGS (\\Seen)").map_err(|e| format!("IMAP-Seen: {e}"))?;
+        session
+            .uid_store(uid.to_string(), "+FLAGS (\\Seen)")
+            .map_err(|e| format!("IMAP-Seen: {e}"))?;
         hoechste = hoechste.max(uid);
     }
     let _ = session.logout();
@@ -655,8 +817,14 @@ mod freigabe_tests {
     use super::freigabe_befehl;
     #[test]
     fn nur_befehle_zaehlen() {
-        assert_eq!(freigabe_befehl("/jaemail d51334"), Some(("d51334".into(), true)));
-        assert_eq!(freigabe_befehl(" /NeinEmail  D51334 "), Some(("d51334".into(), false)));
+        assert_eq!(
+            freigabe_befehl("/jaemail d51334"),
+            Some(("d51334".into(), true))
+        );
+        assert_eq!(
+            freigabe_befehl(" /NeinEmail  D51334 "),
+            Some(("d51334".into(), false))
+        );
         assert_eq!(freigabe_befehl("JA d51334"), None);
         assert_eq!(freigabe_befehl("schau mal abc123"), None);
         assert_eq!(freigabe_befehl("/jaemail d51334 bitte"), None);
@@ -684,7 +852,14 @@ fn handle_notify(cfg: Arc<Cfg>, hub: Arc<FeedHub>, pending: Arc<Pending>, stream
     let v = match parse_strict(text) {
         Ok(v) => v,
         Err(e) => {
-            log("notify_abgelehnt", &[("uid", Some(json!(uid))), ("why", Some(json!("kein_json"))), ("err", Some(json!(e.to_string())))]);
+            log(
+                "notify_abgelehnt",
+                &[
+                    ("uid", Some(json!(uid))),
+                    ("why", Some(json!("kein_json"))),
+                    ("err", Some(json!(e.to_string()))),
+                ],
+            );
             let _ = s.write_all(b"{\"ok\":false,\"error\":\"kein strict-JSON\"}\n");
             return;
         }
@@ -726,10 +901,22 @@ fn mail_beantragen(cfg: &Cfg, pending: &Pending, v: &Value, uid: u32) -> Value {
         return json!({"ok": false, "error": "to fehlt"});
     };
     if !cfg.allowed_to.iter().any(|a| a.eq_ignore_ascii_case(to)) {
-        log("mail_abgelehnt", &[("uid", Some(json!(uid))), ("why", Some(json!("empfaenger_nicht_erlaubt")))]);
+        log(
+            "mail_abgelehnt",
+            &[
+                ("uid", Some(json!(uid))),
+                ("why", Some(json!("empfaenger_nicht_erlaubt"))),
+            ],
+        );
         return json!({"ok": false, "error": "Empfänger nicht in allowed_to"});
     }
-    let betreff = sanitize(v.get("subject").and_then(Value::as_str).unwrap_or("(ohne Betreff)"), BETREFF_MAX, muster());
+    let betreff = sanitize(
+        v.get("subject")
+            .and_then(Value::as_str)
+            .unwrap_or("(ohne Betreff)"),
+        BETREFF_MAX,
+        muster(),
+    );
     let Some(rohtext) = v.get("text").and_then(Value::as_str) else {
         return json!({"ok": false, "error": "text fehlt"});
     };
@@ -743,7 +930,14 @@ fn mail_beantragen(cfg: &Cfg, pending: &Pending, v: &Value, uid: u32) -> Value {
     );
     match broker_sende(&cfg.broker_socket, &frage, "warn") {
         Ok(a) if a.get("ok").and_then(Value::as_bool).unwrap_or(false) => {
-            log("mail_freigabe_angefragt", &[("uid", Some(json!(uid))), ("to", Some(json!(to))), ("token", Some(json!(tok)))]);
+            log(
+                "mail_freigabe_angefragt",
+                &[
+                    ("uid", Some(json!(uid))),
+                    ("to", Some(json!(to))),
+                    ("token", Some(json!(tok))),
+                ],
+            );
             json!({"ok": true, "state": "freigabe_ausstehend", "token": tok, "timeout_s": cfg.confirm_timeout_s})
         }
         Ok(a) => {
@@ -771,8 +965,18 @@ fn inject_op(cfg: &Cfg, hub: &FeedHub, v: &Value) -> Value {
     let Ok((von, betreff, text, anhaenge)) = eml_parsen(&bytes) else {
         return json!({"ok": false, "error": "EML nicht parsebar"});
     };
-    if !cfg.allowed_from.iter().any(|a| a.eq_ignore_ascii_case(&von)) {
-        log("mail_ignoriert", &[("from", Some(json!(von))), ("why", Some(json!("absender_nicht_erlaubt")))]);
+    if !cfg
+        .allowed_from
+        .iter()
+        .any(|a| a.eq_ignore_ascii_case(&von))
+    {
+        log(
+            "mail_ignoriert",
+            &[
+                ("from", Some(json!(von))),
+                ("why", Some(json!("absender_nicht_erlaubt"))),
+            ],
+        );
         return json!({"ok": false, "error": "Absender nicht in allowed_from"});
     }
     match verarbeite_eingang(cfg, hub, &von, &betreff, &text, anhaenge) {
@@ -803,29 +1007,49 @@ fn confirm_thread(cfg: Arc<Cfg>, pending: Arc<Pending>) {
             let Some(zeile) = lr.readline(&mut s, 1048576, 3600.0).ok().flatten() else {
                 break;
             };
-            let Ok(text) = std::str::from_utf8(&zeile) else { continue };
+            let Ok(text) = std::str::from_utf8(&zeile) else {
+                continue;
+            };
             let Ok(v) = parse_strict(text) else { continue };
             if v.get("method").and_then(Value::as_str) != Some("receive") {
                 continue;
             }
-            let Some(env) = v.get("params").and_then(|p| p.get("envelope")) else { continue };
+            let Some(env) = v.get("params").and_then(|p| p.get("envelope")) else {
+                continue;
+            };
             let nummer = env
                 .get("sourceNumber")
                 .or_else(|| env.get("source"))
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let Some(msg) = env.get("dataMessage").and_then(|d| d.get("message")).and_then(Value::as_str) else { continue };
-            let Some((tok, ok)) = freigabe_auswerten(&cfg, nummer, msg) else { continue };
-            let Some(e) = pending.nehmen(&tok) else { continue };
+            let Some(msg) = env
+                .get("dataMessage")
+                .and_then(|d| d.get("message"))
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            let Some((tok, ok)) = freigabe_auswerten(&cfg, nummer, msg) else {
+                continue;
+            };
+            let Some(e) = pending.nehmen(&tok) else {
+                continue;
+            };
             if ok {
                 match smtp_sende(&cfg, &pw, &e.to, &e.subject, &e.text) {
                     Ok(()) => {
-                        log("mail_gesendet", &[("to", Some(json!(e.to))), ("token", Some(json!(tok)))]);
+                        log(
+                            "mail_gesendet",
+                            &[("to", Some(json!(e.to))), ("token", Some(json!(tok)))],
+                        );
                         let n = format!("E-Mail an {} versendet (Freigabe {}).", e.to, tok);
                         let _ = broker_sende(&cfg.broker_socket, &n, "info");
                     }
                     Err(f) => {
-                        log("mail_versand_fehler", &[("token", Some(json!(tok))), ("err", Some(json!(f)))]);
+                        log(
+                            "mail_versand_fehler",
+                            &[("token", Some(json!(tok))), ("err", Some(json!(f)))],
+                        );
                         let n = format!("E-Mail-Versand fehlgeschlagen (Freigabe {}): {}", tok, f);
                         let _ = broker_sende(&cfg.broker_socket, &n, "warn");
                     }
@@ -836,7 +1060,13 @@ fn confirm_thread(cfg: Arc<Cfg>, pending: Arc<Pending>) {
                 let _ = broker_sende(&cfg.broker_socket, &n, "info");
             }
         }
-        log("confirm_feed", &[("ok", Some(json!(false))), ("reason", Some(json!("verbindung_ende")))]);
+        log(
+            "confirm_feed",
+            &[
+                ("ok", Some(json!(false))),
+                ("reason", Some(json!("verbindung_ende"))),
+            ],
+        );
         std::thread::sleep(Duration::from_secs(5));
     }
 }
@@ -846,7 +1076,10 @@ fn confirm_thread(cfg: Arc<Cfg>, pending: Arc<Pending>) {
 fn imap_thread(cfg: Arc<Cfg>, hub: Arc<FeedHub>) {
     let uid_pfad = zustand_dir().join("imap_uid");
     let mut hinweise: Vec<f64> = Vec::new();
-    let mut letzt: u32 = std::fs::read_to_string(&uid_pfad).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+    let mut letzt: u32 = std::fs::read_to_string(&uid_pfad)
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0);
     loop {
         let pw = match lade_passwort() {
             Ok(p) => p,
@@ -861,13 +1094,28 @@ fn imap_thread(cfg: Arc<Cfg>, hub: Arc<FeedHub>) {
                 for b in &mails {
                     match eml_parsen(b) {
                         Ok((von, betreff, text, anhaenge)) => {
-                            if !cfg.allowed_from.iter().any(|a| a.eq_ignore_ascii_case(&von)) {
-                                log("mail_ignoriert", &[("from", Some(json!(von))), ("why", Some(json!("absender_nicht_erlaubt")))]);
+                            if !cfg
+                                .allowed_from
+                                .iter()
+                                .any(|a| a.eq_ignore_ascii_case(&von))
+                            {
+                                log(
+                                    "mail_ignoriert",
+                                    &[
+                                        ("from", Some(json!(von))),
+                                        ("why", Some(json!("absender_nicht_erlaubt"))),
+                                    ],
+                                );
                                 ablehnung_melden(&cfg, &mut hinweise, &von, &betreff, &text);
                                 continue;
                             }
-                            if let Err(e) = verarbeite_eingang(&cfg, &hub, &von, &betreff, &text, anhaenge) {
-                                log("mail_weitergabe_fehler", &[("from", Some(json!(von))), ("err", Some(json!(e)))]);
+                            if let Err(e) =
+                                verarbeite_eingang(&cfg, &hub, &von, &betreff, &text, anhaenge)
+                            {
+                                log(
+                                    "mail_weitergabe_fehler",
+                                    &[("from", Some(json!(von))), ("err", Some(json!(e)))],
+                                );
                             }
                         }
                         Err(e) => log("mail_parse_fehler", &[("err", Some(json!(e)))]),
@@ -905,7 +1153,13 @@ fn feed_server_thread(cfg: Arc<Cfg>, hub: Arc<FeedHub>, feed_fd: Option<UnixList
         None => match bind_unix(&cfg.feed_socket, 0o660) {
             Ok(l) => l,
             Err(e) => {
-                log("feed_socket", &[("ok", Some(json!(false))), ("err", Some(json!(e.to_string())))]);
+                log(
+                    "feed_socket",
+                    &[
+                        ("ok", Some(json!(false))),
+                        ("err", Some(json!(e.to_string()))),
+                    ],
+                );
                 return;
             }
         },
@@ -931,7 +1185,12 @@ fn main() -> std::process::ExitCode {
     if args.iter().any(|a| a == "--check-config") {
         return match Cfg::load() {
             Ok(c) => {
-                println!("Konfiguration ok (feed_user={}, poll={}s, Freigabe-Nummern={})", c.feed_user, c.poll_s, c.confirm_numbers.len());
+                println!(
+                    "Konfiguration ok (feed_user={}, poll={}s, Freigabe-Nummern={})",
+                    c.feed_user,
+                    c.poll_s,
+                    c.confirm_numbers.len()
+                );
                 std::process::ExitCode::SUCCESS
             }
             Err(e) => {
@@ -982,7 +1241,14 @@ fn main() -> std::process::ExitCode {
             }
         },
     };
-    log("start", &[("version", Some(json!(VERSION))), ("socket", Some(json!(cfg.socket.clone()))), ("feed", Some(json!(cfg.feed_socket.clone())))]);
+    log(
+        "start",
+        &[
+            ("version", Some(json!(VERSION))),
+            ("socket", Some(json!(cfg.socket.clone()))),
+            ("feed", Some(json!(cfg.feed_socket.clone()))),
+        ],
+    );
 
     {
         let (c, p) = (cfg.clone(), pending.clone());
@@ -1035,7 +1301,11 @@ fn inject_mail(pfad: &str) -> std::process::ExitCode {
             return std::process::ExitCode::from(1);
         }
     };
-    if !cfg.allowed_from.iter().any(|a| a.eq_ignore_ascii_case(&von)) {
+    if !cfg
+        .allowed_from
+        .iter()
+        .any(|a| a.eq_ignore_ascii_case(&von))
+    {
         eprintln!("Absender {von} nicht in allowed_from");
         return std::process::ExitCode::from(3);
     }

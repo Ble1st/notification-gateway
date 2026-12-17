@@ -38,7 +38,9 @@ fn read_secret(prompt: &str) -> Result<String, String> {
     let ctty = std::ffi::CString::new("/dev/tty").unwrap();
     let fd = unsafe { libc::open(ctty.as_ptr(), libc::O_RDWR | libc::O_NOCTTY) };
     if fd < 0 {
-        return Err("Abbruch: kein Terminal (/dev/tty). Die PIN wird nur interaktiv gelesen.".into());
+        return Err(
+            "Abbruch: kein Terminal (/dev/tty). Die PIN wird nur interaktiv gelesen.".into(),
+        );
     }
     unsafe {
         let mut old: libc::termios = std::mem::zeroed();
@@ -69,7 +71,9 @@ fn read_secret(prompt: &str) -> Result<String, String> {
         let _ = w.write_all(b"\n");
         drop(r);
         drop(w);
-        String::from_utf8(buf).map(|s| s.trim_end_matches(['\r', '\n']).to_string()).map_err(|_| "Abbruch: Eingabe ist kein UTF-8.".into())
+        String::from_utf8(buf)
+            .map(|s| s.trim_end_matches(['\r', '\n']).to_string())
+            .map_err(|_| "Abbruch: Eingabe ist kein UTF-8.".into())
     }
 }
 
@@ -80,7 +84,9 @@ use std::os::unix::io::FromRawFd;
 /// einfachen Zahlenfolgen.
 fn pin_problem(pin: &str) -> Option<String> {
     if !(MIN_LEN..=MAX_LEN).contains(&pin.chars().count()) {
-        return Some(format!("PIN muss {MIN_LEN} bis {MAX_LEN} Zeichen haben (Signal selbst verlangt mindestens 4)."));
+        return Some(format!(
+            "PIN muss {MIN_LEN} bis {MAX_LEN} Zeichen haben (Signal selbst verlangt mindestens 4)."
+        ));
     }
     if pin != pin.trim() || pin.chars().any(|c| c.is_control()) {
         return Some("PIN ohne Leerzeichen am Anfang/Ende und ohne Steuerzeichen.".into());
@@ -97,12 +103,21 @@ fn pin_problem(pin: &str) -> Option<String> {
 
 /// Eine JSON-RPC-Anfrage an signal-cli; receive-Notifications auf derselben
 /// Verbindung werden übersprungen. Fehlertext von signal-cli wird gekürzt.
-fn rpc(sock_path: &str, method: &str, params: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let rid = format!("setpin-{}-{}", std::process::id(), nwg::log::now_f64() as u64);
+fn rpc(
+    sock_path: &str,
+    method: &str,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let rid = format!(
+        "setpin-{}-{}",
+        std::process::id(),
+        nwg::log::now_f64() as u64
+    );
     let req = serde_json::json!({"jsonrpc": "2.0", "id": rid, "method": method, "params": params});
     let mut s = UnixStream::connect(sock_path)
         .map_err(|_| format!("signal-cli nicht erreichbar ({sock_path}). Läuft signal-cli-daemon.service? Als root aufgerufen?"))?;
-    s.set_read_timeout(Some(std::time::Duration::from_secs(10))).ok();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .ok();
     let mut line = req.to_string().into_bytes();
     line.push(b'\n');
     s.write_all(&line).map_err(|e| e.to_string())?;
@@ -116,21 +131,41 @@ fn rpc(sock_path: &str, method: &str, params: &serde_json::Value) -> Result<serd
         s.set_read_timeout(Some(left)).ok();
         let mut chunk = [0u8; 65536];
         match s.read(&mut chunk) {
-            Ok(0) => return Err("signal-cli hat die Verbindung geschlossen — Ergebnis unbekannt.".into()),
+            Ok(0) => {
+                return Err(
+                    "signal-cli hat die Verbindung geschlossen — Ergebnis unbekannt.".into(),
+                )
+            }
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut => continue,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                continue
+            }
             Err(e) => return Err(e.to_string()),
         }
         while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
             let line: Vec<u8> = buf.drain(..=pos).collect();
-            let Ok(msg) = serde_json::from_slice::<serde_json::Value>(&line[..line.len() - 1]) else { continue };
+            let Ok(msg) = serde_json::from_slice::<serde_json::Value>(&line[..line.len() - 1])
+            else {
+                continue;
+            };
             if msg.get("id").and_then(|v| v.as_str()) != Some(&rid) {
                 continue; // z. B. eingehende Nachrichten (receive)
             }
             if let Some(err) = msg.get("error") {
                 let text = err.get("message").and_then(|m| m.as_str()).unwrap_or("");
-                let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).take(300).collect();
-                return Err(format!("signal-cli meldet einen Fehler (Code {}): {}", err.get("code").map(|c| c.to_string()).unwrap_or("?".into()), clean));
+                let clean: String = text
+                    .chars()
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .take(300)
+                    .collect();
+                return Err(format!(
+                    "signal-cli meldet einen Fehler (Code {}): {}",
+                    err.get("code").map(|c| c.to_string()).unwrap_or("?".into()),
+                    clean
+                ));
             }
             return Ok(msg.get("result").cloned().unwrap_or(serde_json::json!({})));
         }
@@ -148,11 +183,22 @@ fn main() -> std::process::ExitCode {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--remove" => { remove = true; i += 1; }
-            "--socket" if i + 1 < args.len() => { socket = args[i + 1].clone(); i += 2; }
-            "--account" if i + 1 < args.len() => { account = Some(args[i + 1].clone()); i += 2; }
+            "--remove" => {
+                remove = true;
+                i += 1;
+            }
+            "--socket" if i + 1 < args.len() => {
+                socket = args[i + 1].clone();
+                i += 2;
+            }
+            "--account" if i + 1 < args.len() => {
+                account = Some(args[i + 1].clone());
+                i += 2;
+            }
             _ => {
-                eprintln!("Aufruf: privatius-signal-setpin [--remove] [--socket PFAD] [--account +49…]");
+                eprintln!(
+                    "Aufruf: privatius-signal-setpin [--remove] [--socket PFAD] [--account +49…]"
+                );
                 return std::process::ExitCode::from(2);
             }
         }
@@ -186,7 +232,9 @@ fn main() -> std::process::ExitCode {
             eprintln!("{e}");
             return std::process::ExitCode::from(1);
         }
-        println!("OK: Registrierungssperre entfernt (removePin). Neu setzen: privatius-signal-setpin");
+        println!(
+            "OK: Registrierungssperre entfernt (removePin). Neu setzen: privatius-signal-setpin"
+        );
         return std::process::ExitCode::SUCCESS;
     }
     println!("Registrierungssperre (Signal-PIN) für den Bot-Account setzen.\n  Schützt gegen Neuregistrierung der Nummer durch Fremde (SIM-Tausch, abgefangene SMS).\n  Verfällt nach 7 Tagen Inaktivität des Accounts (Signal-Regel) — signal-cli hält ihn aktiv.\n  PIN im Passwortmanager ablegen: sie wird für eine eigene Neuregistrierung gebraucht.\n  {MIN_LEN}-{MAX_LEN} Zeichen, Buchstaben erlaubt. Entfernen: privatius-signal-setpin --remove");

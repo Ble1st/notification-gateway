@@ -112,8 +112,13 @@ pub fn sd_notify(msg: &str) {
             libc::close(fd);
             return;
         }
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), su.sun_path.as_mut_ptr() as *mut u8, bytes.len());
-        let len = (std::mem::size_of::<libc::sockaddr_un>() - su.sun_path.len() + bytes.len()) as libc::socklen_t;
+        std::ptr::copy_nonoverlapping(
+            bytes.as_ptr(),
+            su.sun_path.as_mut_ptr() as *mut u8,
+            bytes.len(),
+        );
+        let len = (std::mem::size_of::<libc::sockaddr_un>() - su.sun_path.len() + bytes.len())
+            as libc::socklen_t;
         let _ = libc::sendto(
             fd,
             msg.as_ptr() as *const libc::c_void,
@@ -139,13 +144,23 @@ pub fn systemd_listen_socket() -> Option<std::os::unix::net::UnixListener> {
 /// fd 3, 4, …; bei fehlenden Namen heißt der Socket `fd<N>`. Gilt nur, wenn
 /// `LISTEN_PID` die eigene pid ist (exakt wie `sd_listen_fds`).
 pub fn systemd_listen_sockets() -> Vec<(String, std::os::unix::net::UnixListener)> {
-    let pid = match std::env::var("LISTEN_PID").ok().and_then(|p| p.parse::<u32>().ok()) {
+    let pid = match std::env::var("LISTEN_PID")
+        .ok()
+        .and_then(|p| p.parse::<u32>().ok())
+    {
         Some(p) if p == std::process::id() => p,
         _ => return Vec::new(),
     };
     let _ = pid;
-    let n = std::env::var("LISTEN_FDS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
-    let namen: Vec<String> = std::env::var("LISTEN_FDNAMES").unwrap_or_default().split(':').map(str::to_string).collect();
+    let n = std::env::var("LISTEN_FDS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    let namen: Vec<String> = std::env::var("LISTEN_FDNAMES")
+        .unwrap_or_default()
+        .split(':')
+        .map(str::to_string)
+        .collect();
     std::env::remove_var("LISTEN_PID");
     std::env::remove_var("LISTEN_FDS");
     std::env::remove_var("LISTEN_FDNAMES");
@@ -159,14 +174,26 @@ pub fn systemd_listen_sockets() -> Vec<(String, std::os::unix::net::UnixListener
             // Muss ein lauschender AF_UNIX-Stream-Socket sein.
             let mut ty: libc::c_int = 0;
             let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
-            if libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_TYPE, &mut ty as *mut _ as *mut libc::c_void, &mut len) != 0
+            if libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_TYPE,
+                &mut ty as *mut _ as *mut libc::c_void,
+                &mut len,
+            ) != 0
                 || ty != libc::SOCK_STREAM
             {
                 continue;
             }
             let mut acc = 0i32;
             let mut len2 = std::mem::size_of::<i32>() as libc::socklen_t;
-            if libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_ACCEPTCONN, &mut acc as *mut _ as *mut libc::c_void, &mut len2) != 0
+            if libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_ACCEPTCONN,
+                &mut acc as *mut _ as *mut libc::c_void,
+                &mut len2,
+            ) != 0
                 || acc == 0
             {
                 continue;
@@ -174,13 +201,12 @@ pub fn systemd_listen_sockets() -> Vec<(String, std::os::unix::net::UnixListener
             let fam = libc::AF_UNIX as libc::sa_family_t;
             let mut sa: libc::sockaddr_storage = std::mem::zeroed();
             let mut sl = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
-            if libc::getsockname(fd, &mut sa as *mut _ as *mut libc::sockaddr, &mut sl) != 0 || sa.ss_family != fam {
+            if libc::getsockname(fd, &mut sa as *mut _ as *mut libc::sockaddr, &mut sl) != 0
+                || sa.ss_family != fam
+            {
                 continue;
             }
-            let name = namen
-                .get(i)
-                .cloned()
-                .unwrap_or_else(|| format!("fd{i}"));
+            let name = namen.get(i).cloned().unwrap_or_else(|| format!("fd{i}"));
             out.push((name, UnixListener::from_raw_fd(fd)));
         }
     }
@@ -217,24 +243,39 @@ impl LineReader {
     }
     /// Liest bis zum nächsten \n; Err(Timeout) bei Ablauf der Frist (Sekunden),
     /// Ok(None) bei EOF. `max` begrenzt die Zeilenlänge (Rest wird verworfen).
-    pub fn readline(&mut self, s: &mut impl Read, max: usize, frist_s: f64) -> std::io::Result<Option<Vec<u8>>> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(frist_s.max(0.0));
+    pub fn readline(
+        &mut self,
+        s: &mut impl Read,
+        max: usize,
+        frist_s: f64,
+    ) -> std::io::Result<Option<Vec<u8>>> {
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_secs_f64(frist_s.max(0.0));
         let mut chunk = [0u8; 4096];
         loop {
             if let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
                 let mut line: Vec<u8> = self.buf.drain(..=pos).collect();
                 line.pop();
                 if line.len() > max {
-                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Anfrage zu groß"));
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "Anfrage zu groß",
+                    ));
                 }
                 return Ok(Some(line));
             }
             if self.buf.len() > max {
-                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Anfrage zu groß"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Anfrage zu groß",
+                ));
             }
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {
-                return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "Timeout"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "Timeout",
+                ));
             }
             let n = s.read(&mut chunk)?;
             if n == 0 {
@@ -258,12 +299,25 @@ pub fn write_deadline(s: &mut impl Write, data: &[u8], frist_s: f64) -> std::io:
     while off < data.len() {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
-            return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "Timeout"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "Timeout",
+            ));
         }
         match s.write(&data[off..]) {
-            Ok(0) => return Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "keine Bytes")),
+            Ok(0) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "keine Bytes",
+                ))
+            }
             Ok(n) => off += n,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut => continue,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                continue
+            }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
         }

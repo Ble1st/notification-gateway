@@ -35,7 +35,9 @@ const MIN_INTERVAL: f64 = 3600.0;
 const ATTEMPT_INTERVAL: f64 = 300.0;
 const MARKER_MAX_AGE: f64 = 7200.0;
 const MARKER_MAX_BYTES: usize = 1024;
-const PRIORITIES: [&str; 11] = ["min", "low", "default", "high", "urgent", "max", "1", "2", "3", "4", "5"];
+const PRIORITIES: [&str; 11] = [
+    "min", "low", "default", "high", "urgent", "max", "1", "2", "3", "4", "5",
+];
 
 fn log(event: &str, kw: &[(&str, Option<Value>)]) {
     let mut rec = json!({"ts": now_f64(), "event": event});
@@ -70,7 +72,8 @@ fn read_config_bytes() -> Result<Option<Vec<u8>>, String> {
     let cred = std::env::var("CREDENTIALS_DIRECTORY").ok();
     let path = match &cred {
         Some(d) => format!("{d}/config"),
-        None => std::env::var("ALARM_FALLBACK_CONFIG").unwrap_or_else(|_| "/etc/privatius/alarm-fallback.json".into()),
+        None => std::env::var("ALARM_FALLBACK_CONFIG")
+            .unwrap_or_else(|_| "/etc/privatius/alarm-fallback.json".into()),
     };
     let raw = match std::fs::read(&path) {
         Ok(r) => r,
@@ -89,7 +92,8 @@ fn read_config_bytes() -> Result<Option<Vec<u8>>, String> {
 }
 
 fn parse_config(raw: &[u8]) -> Result<Cfg, String> {
-    let user = nwg::strict_json::parse_strict(&String::from_utf8_lossy(raw)).map_err(|e| format!("kein gültiges JSON: {e}"))?;
+    let user = nwg::strict_json::parse_strict(&String::from_utf8_lossy(raw))
+        .map_err(|e| format!("kein gültiges JSON: {e}"))?;
     let obj = user.as_object().ok_or("Config muss ein JSON-Objekt sein")?;
     let mut cfg = Cfg {
         enabled: true,
@@ -107,16 +111,31 @@ fn parse_config(raw: &[u8]) -> Result<Cfg, String> {
             continue;
         }
         match k.as_str() {
-            "enabled" => cfg.enabled = v.as_bool().ok_or("enabled und allow_http müssen true oder false sein")?,
-            "allow_http" => cfg.allow_http = v.as_bool().ok_or("enabled und allow_http müssen true oder false sein")?,
+            "enabled" => {
+                cfg.enabled = v
+                    .as_bool()
+                    .ok_or("enabled und allow_http müssen true oder false sein")?
+            }
+            "allow_http" => {
+                cfg.allow_http = v
+                    .as_bool()
+                    .ok_or("enabled und allow_http müssen true oder false sein")?
+            }
             "url" => cfg.url = v.as_str().unwrap_or_default().to_string(),
             "title" => cfg.title = v.as_str().unwrap_or_default().to_string(),
             "priority" => cfg.priority = v.as_str().unwrap_or_default().to_string(),
             "tags" => cfg.tags = v.as_str().unwrap_or_default().to_string(),
             "host_tag" => cfg.host_tag = v.as_str().map(str::to_string),
             "timeout_s" => cfg.timeout_s = v.as_f64().ok_or("timeout_s: Zahl zwischen 1 und 60")?,
-            "min_interval_s" => cfg.min_interval_s = v.as_f64().ok_or("min_interval_s: Zahl >= 3600")?,
-            "token" => return Err("token gehört nicht in die JSON, sondern ins Credential alarm-fallback-token".into()),
+            "min_interval_s" => {
+                cfg.min_interval_s = v.as_f64().ok_or("min_interval_s: Zahl >= 3600")?
+            }
+            "token" => {
+                return Err(
+                    "token gehört nicht in die JSON, sondern ins Credential alarm-fallback-token"
+                        .into(),
+                )
+            }
             _ => return Err(format!("unbekannter Schlüssel {k:?} (Tippfehler?)")),
         }
     }
@@ -124,11 +143,17 @@ fn parse_config(raw: &[u8]) -> Result<Cfg, String> {
         return Ok(cfg);
     }
     let url = cfg.url.clone();
-    if url.len() > 512 || !url.is_ascii() || url.chars().any(|c| " \t\r\n".contains(c)) || url.is_empty() {
+    if url.len() > 512
+        || !url.is_ascii()
+        || url.chars().any(|c| " \t\r\n".contains(c))
+        || url.is_empty()
+    {
         return Err("url fehlt oder ist ungültig".into());
     }
     // URL zerlegen (scheme, Host, keine Zugangsdaten, kein Fragment)
-    let (scheme, rest) = url.split_once("://").ok_or("url muss mit https:// beginnen und einen Host haben")?;
+    let (scheme, rest) = url
+        .split_once("://")
+        .ok_or("url muss mit https:// beginnen und einen Host haben")?;
     if !["https", "http"].contains(&scheme) {
         return Err("url muss mit https:// beginnen und einen Host haben".into());
     }
@@ -178,8 +203,12 @@ fn parse_config(raw: &[u8]) -> Result<Cfg, String> {
 
 /// Token aus dem Credential (Vorgabewert der Unit „fehlt“ = kein Token).
 fn read_token() -> Result<Option<String>, String> {
-    let Ok(dir) = std::env::var("CREDENTIALS_DIRECTORY") else { return Ok(None) };
-    let Ok(raw) = std::fs::read(format!("{dir}/alarm-fallback-token")) else { return Ok(None) };
+    let Ok(dir) = std::env::var("CREDENTIALS_DIRECTORY") else {
+        return Ok(None);
+    };
+    let Ok(raw) = std::fs::read(format!("{dir}/alarm-fallback-token")) else {
+        return Ok(None);
+    };
     let tok = String::from_utf8_lossy(&raw).trim().to_string();
     if tok.is_empty() || tok == "fehlt" {
         return Ok(None);
@@ -192,15 +221,22 @@ fn read_token() -> Result<Option<String>, String> {
 
 /// Marker des Brokers prüfen. None = keiner/ungültig (protokolliert).
 fn read_marker(now: f64) -> Option<Value> {
-    let marker = std::env::var("ALARM_FALLBACK_MARKER").unwrap_or_else(|_| "/run/privatius-alarm-fallback/marker.json".into());
+    let marker = std::env::var("ALARM_FALLBACK_MARKER")
+        .unwrap_or_else(|_| "/run/privatius-alarm-fallback/marker.json".into());
     let owner = std::env::var("ALARM_FALLBACK_MARKER_OWNER").unwrap_or_else(|_| "sigbroker".into());
     let Some(uid) = nwg::unix::user_uid(&owner) else {
-        log("marker_ungueltig", &[("why", Some(json!(format!("Benutzer {owner} unbekannt"))))]);
+        log(
+            "marker_ungueltig",
+            &[("why", Some(json!(format!("Benutzer {owner} unbekannt"))))],
+        );
         return None;
     };
     let fd = unsafe {
         let c = std::ffi::CString::new(marker.as_bytes()).unwrap();
-        libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        libc::open(
+            c.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
     };
     if fd < 0 {
         log("kein_marker", &[]);
@@ -209,7 +245,11 @@ fn read_marker(now: f64) -> Option<Value> {
     let res: Result<Value, &str> = (|| {
         unsafe {
             let mut st: libc::stat = std::mem::zeroed();
-            if libc::fstat(fd, &mut st) != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFREG || st.st_uid != uid || st.st_size > MARKER_MAX_BYTES as i64 {
+            if libc::fstat(fd, &mut st) != 0
+                || (st.st_mode & libc::S_IFMT) != libc::S_IFREG
+                || st.st_uid != uid
+                || st.st_size > MARKER_MAX_BYTES as i64
+            {
                 return Err("keine reguläre Datei des Brokers oder zu groß");
             }
         }
@@ -223,7 +263,10 @@ fn read_marker(now: f64) -> Option<Value> {
         let m: Value = serde_json::from_slice(&raw).map_err(|_| "kein JSON")?;
         let num = |v: &Value| v.is_number();
         if m.get("v").and_then(|v| v.as_i64()) != Some(1)
-            || !m.get("open").map(|v| v.is_u64() && v.as_u64().unwrap() >= 1 && v.as_u64().unwrap() <= 100000).unwrap_or(false)
+            || !m
+                .get("open")
+                .map(|v| v.is_u64() && v.as_u64().unwrap() >= 1 && v.as_u64().unwrap() <= 100000)
+                .unwrap_or(false)
             || !m.get("since").map(num).unwrap_or(false)
             || !m.get("ts").map(num).unwrap_or(false)
         {
@@ -245,8 +288,12 @@ fn read_marker(now: f64) -> Option<Value> {
 }
 
 fn state_dir() -> String {
-    std::env::var("STATE_DIRECTORY").unwrap_or_else(|_| "/var/lib/privatius-alarm-fallback".into())
-        .split(':').next().unwrap_or("/var/lib/privatius-alarm-fallback").to_string()
+    std::env::var("STATE_DIRECTORY")
+        .unwrap_or_else(|_| "/var/lib/privatius-alarm-fallback".into())
+        .split(':')
+        .next()
+        .unwrap_or("/var/lib/privatius-alarm-fallback")
+        .to_string()
 }
 
 fn load_state() -> Value {
@@ -267,9 +314,13 @@ fn save_state(st: &Value) -> std::io::Result<()> {
 }
 
 // kleine Hilfs-Wrapper für fsync (kein direktes Std-Äquivalent)
-trait RawFdUse { fn as_raw_fd_use(&self) -> i32; }
+trait RawFdUse {
+    fn as_raw_fd_use(&self) -> i32;
+}
 impl RawFdUse for std::fs::File {
-    fn as_raw_fd_use(&self) -> i32 { std::os::fd::AsRawFd::as_raw_fd(self) }
+    fn as_raw_fd_use(&self) -> i32 {
+        std::os::fd::AsRawFd::as_raw_fd(self)
+    }
 }
 
 /// `%H:%M` bzw. `%d.%m. %H:%M` in Ortszeit.
@@ -279,12 +330,21 @@ fn since_text(since: f64, now: f64) -> String {
             let mut tm: libc::tm = std::mem::zeroed();
             libc::localtime_r(&t, &mut tm);
             if date {
-                format!("{:02}.{:02}. {:02}:{:02}", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min)
+                format!(
+                    "{:02}.{:02}. {:02}:{:02}",
+                    tm.tm_mday,
+                    tm.tm_mon + 1,
+                    tm.tm_hour,
+                    tm.tm_min
+                )
             } else {
                 format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
             }
         };
-        let (a, b) = (fmt(since as libc::time_t, true), fmt(now as libc::time_t, true));
+        let (a, b) = (
+            fmt(since as libc::time_t, true),
+            fmt(now as libc::time_t, true),
+        );
         if a[..6] == b[..6] {
             fmt(since as libc::time_t, false)
         } else {
@@ -295,7 +355,14 @@ fn since_text(since: f64, now: f64) -> String {
 
 /// Fürs Log nur der Host (das ntfy-Topic im Pfad kann ein Geheimnis sein).
 fn url_host(cfg: &Cfg) -> String {
-    cfg.url.split("://").nth(1).unwrap_or("?").split(['/', '?', '#']).next().unwrap_or("?").to_string()
+    cfg.url
+        .split("://")
+        .nth(1)
+        .unwrap_or("?")
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("?")
+        .to_string()
 }
 
 /// Ein HTTP-POST per reqwest: rustls, KEIN Proxy aus der Umgebung, KEINE
@@ -308,7 +375,8 @@ fn post(cfg: &Cfg, token: Option<&str>, text: &str) -> Result<u16, String> {
         .timeout(std::time::Duration::from_secs_f64(cfg.timeout_s))
         .build()
         .map_err(|e| e.to_string())?;
-    let mut req = client.post(&cfg.url)
+    let mut req = client
+        .post(&cfg.url)
         .header("Content-Type", "text/plain; charset=utf-8")
         .header("Title", &cfg.title)
         .header("Priority", &cfg.priority)
@@ -340,7 +408,15 @@ fn main() -> std::process::ExitCode {
         }
     };
     let Some(raw) = raw else {
-        log("aus", &[("why", Some(json!("keine Config (/etc/privatius/alarm-fallback.json fehlt oder ist leer)")))]);
+        log(
+            "aus",
+            &[(
+                "why",
+                Some(json!(
+                    "keine Config (/etc/privatius/alarm-fallback.json fehlt oder ist leer)"
+                )),
+            )],
+        );
         return std::process::ExitCode::SUCCESS;
     };
     let cfg = match parse_config(&raw) {
@@ -363,44 +439,88 @@ fn main() -> std::process::ExitCode {
     };
     let host = cfg.host_tag.clone().unwrap_or_else(|| hostname());
     if mode == "--check" {
-        log("config_ok", &[("host", Some(json!(url_host(&cfg)))), ("token", Some(json!(token.is_some()))), ("min_interval_s", Some(json!(cfg.min_interval_s)))]);
+        log(
+            "config_ok",
+            &[
+                ("host", Some(json!(url_host(&cfg)))),
+                ("token", Some(json!(token.is_some()))),
+                ("min_interval_s", Some(json!(cfg.min_interval_s))),
+            ],
+        );
         return std::process::ExitCode::SUCCESS;
     }
     let text = if mode == "--test" {
         format!("Test des Alarm-Rückfallkanals auf {host} — kein Alarm.")
     } else {
-        let Some(marker) = read_marker(now) else { return std::process::ExitCode::SUCCESS };
+        let Some(marker) = read_marker(now) else {
+            return std::process::ExitCode::SUCCESS;
+        };
         let st = load_state();
         let last_sent = st.get("sent").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let last_try = st.get("attempt").and_then(|v| v.as_f64()).unwrap_or(0.0);
         if now - last_sent < cfg.min_interval_s {
-            log("rate_limit", &[("why", Some(json!("letzte Meldung zu kurz her"))), ("vor_s", Some(json!((now - last_sent) as i64))), ("open", Some(json!(marker["open"].as_u64().unwrap())))]);
+            log(
+                "rate_limit",
+                &[
+                    ("why", Some(json!("letzte Meldung zu kurz her"))),
+                    ("vor_s", Some(json!((now - last_sent) as i64))),
+                    ("open", Some(json!(marker["open"].as_u64().unwrap()))),
+                ],
+            );
             return std::process::ExitCode::SUCCESS;
         }
         if now - last_try < ATTEMPT_INTERVAL {
-            log("rate_limit", &[("why", Some(json!("letzter Versuch zu kurz her"))), ("vor_s", Some(json!((now - last_try) as i64))), ("open", Some(json!(marker["open"].as_u64().unwrap())))]);
+            log(
+                "rate_limit",
+                &[
+                    ("why", Some(json!("letzter Versuch zu kurz her"))),
+                    ("vor_s", Some(json!((now - last_try) as i64))),
+                    ("open", Some(json!(marker["open"].as_u64().unwrap()))),
+                ],
+            );
             return std::process::ExitCode::SUCCESS;
         }
         let mut st2 = st.clone();
         st2["attempt"] = json!(now);
         if let Err(e) = save_state(&st2) {
             // Ohne Zustand kein verlässliches Rate-Limit -> lieber nicht senden.
-            log("state_fehler", &[("error", Some(json!(e.kind().to_string())))]);
+            log(
+                "state_fehler",
+                &[("error", Some(json!(e.kind().to_string())))],
+            );
             return std::process::ExitCode::from(1);
         }
         let n = marker["open"].as_u64().unwrap_or(1);
         let seit = since_text(marker["since"].as_f64().unwrap_or(now), now);
-        format!("Alarm auf {host} — Signal-Zustellung gestört seit {seit}, {n} {} offen", if n == 1 { "Alarm" } else { "Alarme" })
+        format!(
+            "Alarm auf {host} — Signal-Zustellung gestört seit {seit}, {n} {} offen",
+            if n == 1 { "Alarm" } else { "Alarme" }
+        )
     };
     let status = match post(&cfg, token.as_deref(), &text) {
         Ok(s) => s,
         Err(e) => {
-            log("fehlgeschlagen", &[("host", Some(json!(url_host(&cfg)))), ("error", Some(json!(e.chars().take(200).collect::<String>())))]);
+            log(
+                "fehlgeschlagen",
+                &[
+                    ("host", Some(json!(url_host(&cfg)))),
+                    (
+                        "error",
+                        Some(json!(e.chars().take(200).collect::<String>())),
+                    ),
+                ],
+            );
             return std::process::ExitCode::from(1);
         }
     };
     if !(200..300).contains(&status) {
-        log("fehlgeschlagen", &[("host", Some(json!(url_host(&cfg)))), ("status", Some(json!(status)))]);
+        log(
+            "fehlgeschlagen",
+            &[
+                ("host", Some(json!(url_host(&cfg)))),
+                ("status", Some(json!(status))),
+            ],
+        );
         return std::process::ExitCode::from(1);
     }
     if mode == "run" {
@@ -408,10 +528,30 @@ fn main() -> std::process::ExitCode {
             let mut st = load_state();
             st["sent"] = json!(now);
             let _ = save_state(&st);
-            log("gesendet", &[("host", Some(json!(url_host(&cfg)))), ("status", Some(json!(status))), ("open", Some(json!(marker["open"].as_u64().unwrap_or(0)))), ("since", Some(json!(marker["since"].as_f64().map(|s| (s * 1000.0).round() / 1000.0).unwrap_or(0.0))))]);
+            log(
+                "gesendet",
+                &[
+                    ("host", Some(json!(url_host(&cfg)))),
+                    ("status", Some(json!(status))),
+                    ("open", Some(json!(marker["open"].as_u64().unwrap_or(0)))),
+                    (
+                        "since",
+                        Some(json!(marker["since"]
+                            .as_f64()
+                            .map(|s| (s * 1000.0).round() / 1000.0)
+                            .unwrap_or(0.0))),
+                    ),
+                ],
+            );
         }
     } else {
-        log("test_gesendet", &[("host", Some(json!(url_host(&cfg)))), ("status", Some(json!(status)))]);
+        log(
+            "test_gesendet",
+            &[
+                ("host", Some(json!(url_host(&cfg)))),
+                ("status", Some(json!(status))),
+            ],
+        );
     }
     std::process::ExitCode::SUCCESS
 }

@@ -87,7 +87,9 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::from(3);
         }
     };
-    if s.set_read_timeout(Some(std::time::Duration::from_secs(15))).is_err() {
+    if s.set_read_timeout(Some(std::time::Duration::from_secs(15)))
+        .is_err()
+    {
         eprintln!("notify: Broker nicht erreichbar");
         return std::process::ExitCode::from(3);
     }
@@ -111,16 +113,30 @@ fn main() -> std::process::ExitCode {
     };
     if resp.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
         if ping {
-            let signal = resp.get("signal").and_then(|v| v.as_bool()).unwrap_or(false);
+            let signal = resp
+                .get("signal")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let queued = resp.get("queued").and_then(|v| v.as_i64()).unwrap_or(0);
-            println!("broker ok, signal-cli {}queue {queued}", if signal { "ok, " } else { "NICHT erreichbar, " });
-            return if signal { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::from(1) };
+            println!(
+                "broker ok, signal-cli {}queue {queued}",
+                if signal { "ok, " } else { "NICHT erreichbar, " }
+            );
+            return if signal {
+                std::process::ExitCode::SUCCESS
+            } else {
+                std::process::ExitCode::from(1)
+            };
         }
         return std::process::ExitCode::SUCCESS;
     }
     let err = resp.get("error").and_then(|v| v.as_str()).unwrap_or("");
     eprintln!("notify: {err}");
-    if resp.get("suppressed").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if resp
+        .get("suppressed")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
         std::process::ExitCode::from(2)
     } else {
         std::process::ExitCode::from(1)

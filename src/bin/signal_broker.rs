@@ -130,12 +130,16 @@ fn defaults() -> Value {
 impl Cfg {
     fn load(path: &str) -> Result<Cfg, String> {
         let raw = std::fs::read(path).map_err(|e| format!("config: {e}"))?;
-        let user: Value = serde_json::from_slice(&raw).map_err(|e| format!("config: kein gültiges JSON: {e}"))?;
+        let user: Value =
+            serde_json::from_slice(&raw).map_err(|e| format!("config: kein gültiges JSON: {e}"))?;
         let mut cfg = defaults();
         let obj = user.as_object().ok_or("config: JSON-Objekt erwartet")?;
         for (k, v) in obj {
             if k == "rate" {
-                if let (Some(dst), Some(src)) = (cfg.get_mut("rate").and_then(|r| r.as_object_mut()), v.as_object()) {
+                if let (Some(dst), Some(src)) = (
+                    cfg.get_mut("rate").and_then(|r| r.as_object_mut()),
+                    v.as_object(),
+                ) {
                     for (rk, rv) in src {
                         let e = dst.entry(rk.clone()).or_insert(json!({}));
                         if let (Some(eo), Some(rvo)) = (e.as_object_mut(), rv.as_object()) {
@@ -150,7 +154,10 @@ impl Cfg {
             }
         }
         let e164 = regex::Regex::new(r"^\+[1-9]\d{6,14}$").unwrap();
-        let recipient = cfg["recipient"].as_str().map(str::to_string).unwrap_or_default();
+        let recipient = cfg["recipient"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_default();
         if !e164.is_match(&recipient) {
             return Err("config: recipient fehlt oder ist keine E.164-Nummer".into());
         }
@@ -165,11 +172,24 @@ impl Cfg {
             }
         };
         let dg = match cfg["downgrade_alarm_uids"].as_array() {
-            Some(a) if a.iter().all(|v| v.is_u64()) => a.iter().map(|v| v.as_u64().unwrap() as u32).collect(),
-            _ => return Err("config: downgrade_alarm_uids muss eine Liste von uids (Zahlen) sein".into()),
+            Some(a) if a.iter().all(|v| v.is_u64()) => {
+                a.iter().map(|v| v.as_u64().unwrap() as u32).collect()
+            }
+            _ => {
+                return Err(
+                    "config: downgrade_alarm_uids muss eine Liste von uids (Zahlen) sein".into(),
+                )
+            }
         };
-        for k in ["spool_max_files", "spool_max_file_bytes", "spool_max_age_s", "spool_retry_s",
-                  "spool_retry_max_s", "fallback_after_s", "fallback_repeat_s"] {
+        for k in [
+            "spool_max_files",
+            "spool_max_file_bytes",
+            "spool_max_age_s",
+            "spool_retry_s",
+            "spool_retry_max_s",
+            "fallback_after_s",
+            "fallback_repeat_s",
+        ] {
             if !cfg[k].is_number() || cfg[k].as_f64().map(|v| v <= 0.0).unwrap_or(true) {
                 return Err(format!("config: {k} muss eine positive Zahl sein"));
             }
@@ -183,7 +203,9 @@ impl Cfg {
                 || cfg[k].as_str() == Some("auto")
                 || cfg[k].as_str().map(|s| s.starts_with('/')).unwrap_or(false);
             if !ok {
-                return Err(format!("config: {k} muss \"auto\", null oder ein absoluter Pfad sein"));
+                return Err(format!(
+                    "config: {k} muss \"auto\", null oder ein absoluter Pfad sein"
+                ));
             }
         }
         let bucket = |k: &str| BucketCfg {
@@ -193,7 +215,10 @@ impl Cfg {
         Ok(Cfg {
             recipient,
             account,
-            signal_socket: cfg["signal_socket"].as_str().unwrap_or("/run/signal-cli/socket").into(),
+            signal_socket: cfg["signal_socket"]
+                .as_str()
+                .unwrap_or("/run/signal-cli/socket")
+                .into(),
             listen_socket: cfg["listen_socket"].as_str().map(str::to_string),
             host_tag: cfg["host_tag"].as_str().unwrap_or("").into(),
             max_request_bytes: cfg["max_request_bytes"].as_u64().unwrap_or(8192) as usize,
@@ -212,7 +237,11 @@ impl Cfg {
                 Value::String(s) if s == "auto" => {
                     let sd = std::env::var("STATE_DIRECTORY").unwrap_or_default();
                     let first = sd.split(':').next().unwrap_or("");
-                    if first.starts_with('/') { Some(format!("{first}/spool")) } else { None }
+                    if first.starts_with('/') {
+                        Some(format!("{first}/spool"))
+                    } else {
+                        None
+                    }
                 }
                 Value::String(s) => Some(s.clone()),
                 _ => None,
@@ -227,7 +256,13 @@ impl Cfg {
                 Value::String(s) if s == "auto" => {
                     let rd = std::env::var("RUNTIME_DIRECTORY").unwrap_or_default();
                     rd.split(':')
-                        .find(|d| d.starts_with('/') && Path::new(d).file_name().map(|f| f == FALLBACK_RUNDIR).unwrap_or(false))
+                        .find(|d| {
+                            d.starts_with('/')
+                                && Path::new(d)
+                                    .file_name()
+                                    .map(|f| f == FALLBACK_RUNDIR)
+                                    .unwrap_or(false)
+                        })
                         .map(str::to_string)
                 }
                 Value::String(s) => Some(s.clone()),
@@ -255,10 +290,17 @@ struct Bucket {
 
 impl Bucket {
     fn new(c: BucketCfg) -> Self {
-        Bucket { capacity: c.capacity, per_hour: c.per_hour, tokens: c.capacity, stamp: Instant::now() }
+        Bucket {
+            capacity: c.capacity,
+            per_hour: c.per_hour,
+            tokens: c.capacity,
+            stamp: Instant::now(),
+        }
     }
     fn refill(&mut self, now: Instant) {
-        self.tokens = self.capacity.min(self.tokens + now.duration_since(self.stamp).as_secs_f64() * self.per_hour / 3600.0);
+        self.tokens = self.capacity.min(
+            self.tokens + now.duration_since(self.stamp).as_secs_f64() * self.per_hour / 3600.0,
+        );
         self.stamp = now;
     }
 }
@@ -302,7 +344,9 @@ impl RateLimiter {
             false
         } else {
             let mut ub = self.per_uid.lock().unwrap();
-            let ub = ub.entry(uid).or_insert_with(|| Bucket::new(self.cfg_per_uid));
+            let ub = ub
+                .entry(uid)
+                .or_insert_with(|| Bucket::new(self.cfg_per_uid));
             ub.refill(now);
             let mut g = self.global.lock().unwrap();
             g.refill(now);
@@ -332,7 +376,12 @@ struct SignalRpc {
 
 impl SignalRpc {
     fn new(path: &str, account: Option<&str>, timeout: f64) -> Self {
-        SignalRpc { path: path.into(), account: account.map(str::to_string), timeout, next_id: AtomicU64::new(1) }
+        SignalRpc {
+            path: path.into(),
+            account: account.map(str::to_string),
+            timeout,
+            next_id: AtomicU64::new(1),
+        }
     }
 
     /// Eine JSON-RPC-Anfrage als EINE Zeile; Antwort mit passendem `id`
@@ -346,8 +395,10 @@ impl SignalRpc {
         }
         let req = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         let mut s = UnixStream::connect(&self.path).map_err(|e| format!("Verbindung: {e}"))?;
-        s.set_read_timeout(Some(Duration::from_secs_f64(self.timeout))).ok();
-        s.set_write_timeout(Some(Duration::from_secs_f64(self.timeout))).ok();
+        s.set_read_timeout(Some(Duration::from_secs_f64(self.timeout)))
+            .ok();
+        s.set_write_timeout(Some(Duration::from_secs_f64(self.timeout)))
+            .ok();
         let mut line = req.to_string().into_bytes();
         line.push(b'\n');
         s.write_all(&line).map_err(|e| format!("senden: {e}"))?;
@@ -365,7 +416,10 @@ impl SignalRpc {
                     continue; // Notification o. ä. — ignorieren
                 }
                 if let Some(err) = msg.get("error") {
-                    return Err(format!("signal-cli: {}", err.get("message").cloned().unwrap_or(err.clone())));
+                    return Err(format!(
+                        "signal-cli: {}",
+                        err.get("message").cloned().unwrap_or(err.clone())
+                    ));
                 }
                 return Ok(msg.get("result").cloned().unwrap_or(Value::Null));
             }
@@ -377,7 +431,10 @@ impl SignalRpc {
             match s.read(&mut chunk) {
                 Ok(0) => return Err("signal-cli hat die Verbindung geschlossen".into()),
                 Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut => {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
                     return Err("signal-cli antwortet nicht".into())
                 }
                 Err(e) => return Err(format!("lesen: {e}")),
@@ -418,28 +475,49 @@ struct Spool {
 }
 
 impl Spool {
-    fn open(path: &str, max_files: usize, max_bytes: usize, max_len: usize) -> std::io::Result<Spool> {
+    fn open(
+        path: &str,
+        max_files: usize,
+        max_bytes: usize,
+        max_len: usize,
+    ) -> std::io::Result<Spool> {
         std::fs::create_dir_all(path)?;
         let c = std::ffi::CString::new(path).unwrap();
         unsafe {
             let mut st: libc::stat = std::mem::zeroed();
-            if libc::stat(c.as_ptr(), &mut st) != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
-                return Err(std::io::Error::new(std::io::ErrorKind::Other, "kein Verzeichnis"));
+            if libc::stat(c.as_ptr(), &mut st) != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFDIR
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    "kein Verzeichnis",
+                ));
             }
             if st.st_uid != libc::geteuid() {
-                return Err(std::io::Error::new(std::io::ErrorKind::Other, "kein eigenes Verzeichnis"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    "kein eigenes Verzeichnis",
+                ));
             }
             if st.st_mode & 0o077 != 0 {
                 libc::chmod(c.as_ptr(), 0o700);
             }
         }
         let dfd = unsafe {
-            libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            libc::open(
+                c.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
         };
         if dfd < 0 {
             return Err(std::io::Error::last_os_error());
         }
-        let mut sp = Spool { dfd, entries: HashMap::new(), max_files, max_bytes, max_len };
+        let mut sp = Spool {
+            dfd,
+            entries: HashMap::new(),
+            max_files,
+            max_bytes,
+            max_len,
+        };
         sp.scan();
         Ok(sp)
     }
@@ -474,7 +552,9 @@ impl Spool {
                 if ent.is_null() {
                     break;
                 }
-                let name = std::ffi::CStr::from_ptr((*ent).d_name.as_ptr()).to_string_lossy().into_owned();
+                let name = std::ffi::CStr::from_ptr((*ent).d_name.as_ptr())
+                    .to_string_lossy()
+                    .into_owned();
                 if name != "." && name != ".." {
                     out.push(name);
                 }
@@ -494,17 +574,30 @@ impl Spool {
     }
 
     fn count(&self, level: Option<&str>) -> usize {
-        self.entries.values().filter(|(lv, _)| level.is_none_or(|l| lv == l)).count()
+        self.entries
+            .values()
+            .filter(|(lv, _)| level.is_none_or(|l| lv == l))
+            .count()
     }
 
     fn alarm_ts(&self) -> Vec<f64> {
-        self.entries.values().filter(|(lv, _)| lv == "alarm").map(|(_, ts)| *ts).collect()
+        self.entries
+            .values()
+            .filter(|(lv, _)| lv == "alarm")
+            .map(|(_, ts)| *ts)
+            .collect()
     }
 
     /// Zustellreihenfolge: Alarme vor Warnungen, jeweils die älteste zuerst.
     fn ordered(&self) -> Vec<String> {
         let mut v: Vec<String> = self.entries.keys().cloned().collect();
-        v.sort_by_key(|n| (prio(&self.entries[n].0), self.entries[n].1 as u64, n.clone()));
+        v.sort_by_key(|n| {
+            (
+                prio(&self.entries[n].0),
+                self.entries[n].1 as u64,
+                n.clone(),
+            )
+        });
         v
     }
 
@@ -512,7 +605,12 @@ impl Spool {
     /// ein ALARM kommt und nur Alarme da sind, der älteste Alarm. Für eine
     /// Warnung weicht nie ein Alarm.
     fn victim(&self, new_level: &str) -> Option<String> {
-        let warns: Vec<String> = self.entries.iter().filter(|(_, (lv, _))| lv == "warn").map(|(n, _)| n.clone()).collect();
+        let warns: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(_, (lv, _))| lv == "warn")
+            .map(|(n, _)| n.clone())
+            .collect();
         let pool: Vec<String> = if !warns.is_empty() {
             warns
         } else if new_level == "alarm" {
@@ -520,7 +618,8 @@ impl Spool {
         } else {
             Vec::new()
         };
-        pool.into_iter().min_by_key(|n| (self.entries[n].1 as u64, n.clone()))
+        pool.into_iter()
+            .min_by_key(|n| (self.entries[n].1 as u64, n.clone()))
     }
 
     fn add(&mut self, job: &mut Job) -> bool {
@@ -534,24 +633,56 @@ impl Spool {
             let text = format!("{}…", text.trim_end());
             data = serde_json::to_vec(&mk(&text)).unwrap();
             if data.len() > self.max_bytes {
-                log("spool_skip", &[("id", Some(json!(job.jid))), ("level", Some(json!(job.level))), ("why", Some(json!("zu_gross")))]);
+                log(
+                    "spool_skip",
+                    &[
+                        ("id", Some(json!(job.jid))),
+                        ("level", Some(json!(job.level))),
+                        ("why", Some(json!("zu_gross"))),
+                    ],
+                );
                 return false;
             }
         }
         while self.entries.len() >= self.max_files {
             let Some(victim) = self.victim(&job.level) else {
-                log("spool_full", &[("id", Some(json!(job.jid))), ("level", Some(json!(job.level))), ("files", Some(json!(self.entries.len())))]);
+                log(
+                    "spool_full",
+                    &[
+                        ("id", Some(json!(job.jid))),
+                        ("level", Some(json!(job.level))),
+                        ("files", Some(json!(self.entries.len()))),
+                    ],
+                );
                 return false;
             };
             let (lv, ts) = self.entries[&victim].clone();
             self.remove(&victim);
-            log("spool_evicted", &[("level", Some(json!(lv))), ("age_s", Some(json!(now_f64() - ts))), ("for_id", Some(json!(job.jid))), ("for_level", Some(json!(job.level)))]);
+            log(
+                "spool_evicted",
+                &[
+                    ("level", Some(json!(lv))),
+                    ("age_s", Some(json!(now_f64() - ts))),
+                    ("for_id", Some(json!(job.jid))),
+                    ("for_level", Some(json!(job.level))),
+                ],
+            );
         }
-        let name = format!("{:013}-{}-{}.json", (job.ts * 1000.0) as u64, job.level, job.jid);
+        let name = format!(
+            "{:013}-{}-{}.json",
+            (job.ts * 1000.0) as u64,
+            job.level,
+            job.jid
+        );
         let tmp = format!(".tmp-{name}");
         let ctmp = std::ffi::CString::new(tmp.as_bytes()).unwrap();
         let fd = unsafe {
-            libc::openat(self.dfd, ctmp.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600)
+            libc::openat(
+                self.dfd,
+                ctmp.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600,
+            )
         };
         if fd < 0 {
             return false;
@@ -576,13 +707,15 @@ impl Spool {
             return false;
         }
         let cname = std::ffi::CString::new(name.as_bytes()).unwrap();
-        let renamed = unsafe { libc::renameat(self.dfd, ctmp.as_ptr(), self.dfd, cname.as_ptr()) == 0 };
+        let renamed =
+            unsafe { libc::renameat(self.dfd, ctmp.as_ptr(), self.dfd, cname.as_ptr()) == 0 };
         if !renamed {
             self.unlink(&tmp);
             return false;
         }
         self.fsync_dir();
-        self.entries.insert(name.clone(), (job.level.clone(), job.ts));
+        self.entries
+            .insert(name.clone(), (job.level.clone(), job.ts));
         job.spool = Some(name);
         true
     }
@@ -601,7 +734,11 @@ impl Spool {
         let m = re.captures(name);
         let cname = std::ffi::CString::new(name).ok()?;
         let fd = unsafe {
-            libc::openat(self.dfd, cname.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            libc::openat(
+                self.dfd,
+                cname.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            )
         };
         if fd < 0 {
             self.entries.remove(name);
@@ -610,7 +747,10 @@ impl Spool {
         let res: Result<Job, String> = (|| {
             unsafe {
                 let mut st: libc::stat = std::mem::zeroed();
-                if libc::fstat(fd, &mut st) != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFREG || st.st_size > self.max_bytes as i64 {
+                if libc::fstat(fd, &mut st) != 0
+                    || (st.st_mode & libc::S_IFMT) != libc::S_IFREG
+                    || st.st_size > self.max_bytes as i64
+                {
                     return Err("keine reguläre Datei oder zu groß".into());
                 }
             }
@@ -651,7 +791,10 @@ impl Spool {
             Ok(j) => Some(j),
             Err(e) => {
                 let cut: String = name.chars().take(60).collect();
-                log("spool_defekt", &[("name", Some(json!(cut))), ("error", Some(json!(e)))]);
+                log(
+                    "spool_defekt",
+                    &[("name", Some(json!(cut))), ("error", Some(json!(e)))],
+                );
                 self.remove(name);
                 None
             }
@@ -681,7 +824,9 @@ fn prio(level: &str) -> u8 {
 /// `timestamp` genügt.
 fn send_confirmed(res: &Value) -> bool {
     if let Some(results) = res.get("results").and_then(|r| r.as_array()) {
-        return results.iter().any(|r| r.get("type").and_then(|t| t.as_str()) == Some("SUCCESS"));
+        return results
+            .iter()
+            .any(|r| r.get("type").and_then(|t| t.as_str()) == Some("SUCCESS"));
     }
     res.get("timestamp").is_some()
 }
@@ -705,14 +850,31 @@ struct Broker {
 }
 
 impl Broker {
-    fn new(cfg: Cfg, queue_tx: std::sync::mpsc::SyncSender<Job>, queue_len: Arc<(Mutex<usize>, Condvar)>) -> Broker {
+    fn new(
+        cfg: Cfg,
+        queue_tx: std::sync::mpsc::SyncSender<Job>,
+        queue_len: Arc<(Mutex<usize>, Condvar)>,
+    ) -> Broker {
         let pats = secret_patterns();
-        let spool = cfg.spool_dir.as_ref().and_then(|d| match Spool::open(d, cfg.spool_max_files, cfg.spool_max_file_bytes, cfg.max_len) {
-            Ok(s) => Some(Mutex::new(s)),
-            Err(e) => {
-                // Lieber ohne Spool weiter zustellen als gar nicht: laut protokollieren.
-                log("spool_error", &[("path", Some(json!(d))), ("error", Some(json!(e.to_string())))]);
-                None
+        let spool = cfg.spool_dir.as_ref().and_then(|d| {
+            match Spool::open(
+                d,
+                cfg.spool_max_files,
+                cfg.spool_max_file_bytes,
+                cfg.max_len,
+            ) {
+                Ok(s) => Some(Mutex::new(s)),
+                Err(e) => {
+                    // Lieber ohne Spool weiter zustellen als gar nicht: laut protokollieren.
+                    log(
+                        "spool_error",
+                        &[
+                            ("path", Some(json!(d))),
+                            ("error", Some(json!(e.to_string()))),
+                        ],
+                    );
+                    None
+                }
             }
         });
         Broker {
@@ -768,11 +930,19 @@ impl Broker {
         if req.get("op").and_then(|v| v.as_str()) == Some("ping") {
             let ok = self.rpc.call("version", json!({})).is_ok();
             let queued = *self.queue_len.0.lock().unwrap();
-            let spooled = self.spool.as_ref().map(|s| s.lock().unwrap().count(None)).unwrap_or(0);
+            let spooled = self
+                .spool
+                .as_ref()
+                .map(|s| s.lock().unwrap().count(None))
+                .unwrap_or(0);
             return json!({"ok": true, "signal": ok, "queued": queued, "spooled": spooled});
         }
         let text = req.get("text").cloned().unwrap_or(Value::Null);
-        let requested = req.get("level").and_then(|v| v.as_str()).unwrap_or("info").to_string();
+        let requested = req
+            .get("level")
+            .and_then(|v| v.as_str())
+            .unwrap_or("info")
+            .to_string();
         if !LEVELS.iter().any(|(l, _)| *l == requested) {
             return json!({"ok": false, "error": "level muss info, warn oder alarm sein"});
         }
@@ -801,13 +971,31 @@ impl Broker {
             recent.retain(|_, t| t.elapsed().as_secs_f64() <= self.cfg.dedup_seconds);
             if recent.contains_key(&key) {
                 *self.suppressed.lock().unwrap() += 1;
-                log("suppressed", &[("uid", Some(json!(uid))), ("user", Some(json!(user))), ("level", Some(json!(level))), ("why", Some(json!("duplicate"))), ("sha", Some(json!(&digest[..12])))]);
+                log(
+                    "suppressed",
+                    &[
+                        ("uid", Some(json!(uid))),
+                        ("user", Some(json!(user))),
+                        ("level", Some(json!(level))),
+                        ("why", Some(json!("duplicate"))),
+                        ("sha", Some(json!(&digest[..12]))),
+                    ],
+                );
                 return json!({"ok": false, "error": "Duplikat, unterdrückt", "suppressed": true});
             }
         }
         if !self.limiter.allow(uid, level) {
             *self.suppressed.lock().unwrap() += 1;
-            log("suppressed", &[("uid", Some(json!(uid))), ("user", Some(json!(user))), ("level", Some(json!(level))), ("why", Some(json!("rate"))), ("sha", Some(json!(&digest[..12])))]);
+            log(
+                "suppressed",
+                &[
+                    ("uid", Some(json!(uid))),
+                    ("user", Some(json!(user))),
+                    ("level", Some(json!(level))),
+                    ("why", Some(json!("rate"))),
+                    ("sha", Some(json!(&digest[..12]))),
+                ],
+            );
             return json!({"ok": false, "error": "Rate-Limit, unterdrückt", "suppressed": true});
         }
 
@@ -843,7 +1031,16 @@ impl Broker {
         if !queued {
             if !spooled {
                 *self.suppressed.lock().unwrap() += 1;
-                log("suppressed", &[("uid", Some(json!(uid))), ("user", Some(json!(user))), ("level", Some(json!(level))), ("why", Some(json!("queue_full"))), ("sha", Some(json!(&digest[..12])))]);
+                log(
+                    "suppressed",
+                    &[
+                        ("uid", Some(json!(uid))),
+                        ("user", Some(json!(user))),
+                        ("level", Some(json!(level))),
+                        ("why", Some(json!("queue_full"))),
+                        ("sha", Some(json!(&digest[..12]))),
+                    ],
+                );
                 return json!({"ok": false, "error": "Warteschlange voll", "suppressed": true});
             }
             let (w, c) = &*self.spool_wake;
@@ -851,7 +1048,14 @@ impl Broker {
             c.notify_all();
         }
         self.recent.lock().unwrap().insert(key, Instant::now());
-        let mut extra: Vec<(&str, Value)> = vec![("id", json!(jid)), ("uid", json!(uid)), ("user", json!(user)), ("level", json!(level)), ("len", json!(clean.chars().count())), ("sha", json!(&digest[..12]))];
+        let mut extra: Vec<(&str, Value)> = vec![
+            ("id", json!(jid)),
+            ("uid", json!(uid)),
+            ("user", json!(user)),
+            ("level", json!(level)),
+            ("len", json!(clean.chars().count())),
+            ("sha", json!(&digest[..12])),
+        ];
         if requested != level {
             extra.push(("requested", json!(requested)));
         }
@@ -874,7 +1078,11 @@ impl Broker {
     /// Nachricht rendern: Host-Tag, Level-Präfix, ggf. „(+N unterdrückt)“,
     /// bei Verspätung (>120 s) den Annahmezeitpunkt, Absender als uid-Name.
     fn render(&self, job: &mut Job) -> String {
-        let prefix = LEVELS.iter().find(|(l, _)| *l == job.level).map(|(_, p)| *p).unwrap_or("");
+        let prefix = LEVELS
+            .iter()
+            .find(|(l, _)| *l == job.level)
+            .map(|(_, p)| *p)
+            .unwrap_or("");
         let head = format!("[{}] {}", self.cfg.host_tag, prefix);
         let src = uid_name(job.uid);
         let mut body = job.text.clone();
@@ -883,7 +1091,10 @@ impl Broker {
             body.push_str(&format!("\n(+{} unterdrückt)", job.noted));
         }
         if job.ts > 0.0 && now_f64() - job.ts > 120.0 {
-            body.push_str(&format!("\n(verspätet zugestellt, angenommen {})", local_dt(job.ts)));
+            body.push_str(&format!(
+                "\n(verspätet zugestellt, angenommen {})",
+                local_dt(job.ts)
+            ));
         }
         format!("{head}{body}\n— {src}")
     }
@@ -891,7 +1102,10 @@ impl Broker {
     /// Ein Zustellversuch. → (bestätigt, Fehler, timestamp von signal-cli).
     fn send_once(&self, job: &mut Job) -> (bool, Option<String>, Option<Value>) {
         let rendered = self.render(job);
-        match self.rpc.call("send", json!({"recipient": [self.cfg.recipient], "message": rendered})) {
+        match self.rpc.call(
+            "send",
+            json!({"recipient": [self.cfg.recipient], "message": rendered}),
+        ) {
             Err(e) => {
                 *self.signal_ok.lock().unwrap() = Some(false);
                 let cut: String = e.chars().take(200).collect();
@@ -900,7 +1114,11 @@ impl Broker {
             Ok(res) => {
                 if !send_confirmed(&res) {
                     *self.signal_ok.lock().unwrap() = Some(false);
-                    (false, Some("signal-cli hat die Zustellung nicht bestätigt".into()), None)
+                    (
+                        false,
+                        Some("signal-cli hat die Zustellung nicht bestätigt".into()),
+                        None,
+                    )
                 } else {
                     *self.signal_ok.lock().unwrap() = Some(true);
                     (true, None, res.get("timestamp").cloned())
@@ -936,23 +1154,60 @@ impl Broker {
             job.attempts += 1;
             let (ok, err, ts) = self.send_once(&mut job);
             if ok {
-                log("sent", &[("id", Some(json!(job.jid))), ("attempts", Some(json!(job.attempts))), ("ts_signal", ts)]);
+                log(
+                    "sent",
+                    &[
+                        ("id", Some(json!(job.jid))),
+                        ("attempts", Some(json!(job.attempts))),
+                        ("ts_signal", ts),
+                    ],
+                );
                 self.delivered(&job);
                 break;
             }
             if job.attempts >= self.cfg.retries {
-                let spooled = job.spool.as_ref()
-                    .map(|n| self.spool.as_ref().map(|s| s.lock().unwrap().entries.contains_key(n)).unwrap_or(false))
+                let spooled = job
+                    .spool
+                    .as_ref()
+                    .map(|n| {
+                        self.spool
+                            .as_ref()
+                            .map(|s| s.lock().unwrap().entries.contains_key(n))
+                            .unwrap_or(false)
+                    })
                     .unwrap_or(false);
                 if spooled {
-                    log("parked", &[("id", Some(json!(job.jid))), ("level", Some(json!(job.level))), ("attempts", Some(json!(job.attempts))), ("error", Some(json!(err)))]);
+                    log(
+                        "parked",
+                        &[
+                            ("id", Some(json!(job.jid))),
+                            ("level", Some(json!(job.level))),
+                            ("attempts", Some(json!(job.attempts))),
+                            ("error", Some(json!(err))),
+                        ],
+                    );
                 } else {
-                    log("failed", &[("id", Some(json!(job.jid))), ("attempts", Some(json!(job.attempts))), ("error", Some(json!(err)))]);
+                    log(
+                        "failed",
+                        &[
+                            ("id", Some(json!(job.jid))),
+                            ("attempts", Some(json!(job.attempts))),
+                            ("error", Some(json!(err))),
+                        ],
+                    );
                 }
                 break;
             }
             let delay = 60u64.min(1u64 << job.attempts.min(6));
-            log("retry", &[("id", Some(json!(job.jid))), ("attempts", Some(json!(job.attempts))), ("delay", Some(json!(delay))), ("error", Some(json!(err)))]);
+            log(
+                "retry",
+                &[
+                    ("id", Some(json!(job.jid))),
+                    ("attempts", Some(json!(job.attempts))),
+                    ("delay", Some(json!(delay))),
+                    ("error", Some(json!(err))),
+                ],
+            );
             std::thread::sleep(Duration::from_secs(delay));
             if self.stopping.load(Ordering::SeqCst) {
                 break;
@@ -986,7 +1241,13 @@ impl Broker {
             let age = now_f64() - ts;
             if age > self.cfg.spool_max_age_s {
                 sp.lock().unwrap().remove(&name);
-                log("spool_expired", &[("level", Some(json!(level))), ("age_s", Some(json!(age as i64)))]);
+                log(
+                    "spool_expired",
+                    &[
+                        ("level", Some(json!(level))),
+                        ("age_s", Some(json!(age as i64))),
+                    ],
+                );
                 continue;
             }
             let job = sp.lock().unwrap().load(&name, &self.pats);
@@ -1000,10 +1261,28 @@ impl Broker {
                     let s = sp.lock().unwrap();
                     (s.count(Some("alarm")), s.count(None))
                 };
-                log("spool_retry_failed", &[("id", Some(json!(job.jid))), ("level", Some(json!(level))), ("age_s", Some(json!(age as i64))), ("error", Some(json!(err))), ("open_alarms", Some(json!(alarms))), ("spooled", Some(json!(total)))]);
+                log(
+                    "spool_retry_failed",
+                    &[
+                        ("id", Some(json!(job.jid))),
+                        ("level", Some(json!(level))),
+                        ("age_s", Some(json!(age as i64))),
+                        ("error", Some(json!(err))),
+                        ("open_alarms", Some(json!(alarms))),
+                        ("spooled", Some(json!(total))),
+                    ],
+                );
                 return false;
             }
-            log("sent", &[("id", Some(json!(job.jid))), ("from_spool", Some(json!(true))), ("age_s", Some(json!(age as i64))), ("ts_signal", Some(json!(sig_ts)))]);
+            log(
+                "sent",
+                &[
+                    ("id", Some(json!(job.jid))),
+                    ("from_spool", Some(json!(true))),
+                    ("age_s", Some(json!(age as i64))),
+                    ("ts_signal", Some(json!(sig_ts))),
+                ],
+            );
             self.delivered(&job);
         }
         true
@@ -1014,7 +1293,9 @@ impl Broker {
     /// gescheitert ist. Inhalt: nur Anzahl und Zeitpunkte, nie Text.
     /// Höchstens einmal je `fallback_repeat_s`.
     fn check_fallback(&self) {
-        let (Some(sp), Some(dir)) = (&self.spool, &self.cfg.fallback_dir) else { return };
+        let (Some(sp), Some(dir)) = (&self.spool, &self.cfg.fallback_dir) else {
+            return;
+        };
         let alarms = sp.lock().unwrap().alarm_ts();
         if alarms.is_empty() {
             let mut fb = self.fb_last.lock().unwrap();
@@ -1026,7 +1307,9 @@ impl Broker {
         }
         let now = now_f64();
         let oldest = alarms.iter().cloned().fold(f64::INFINITY, f64::min);
-        if now - oldest < self.cfg.fallback_after_s || *self.signal_ok.lock().unwrap() != Some(false) {
+        if now - oldest < self.cfg.fallback_after_s
+            || *self.signal_ok.lock().unwrap() != Some(false)
+        {
             return;
         }
         // Kurz nach dem Start (Boot: signal-cli fährt noch hoch) nicht sofort auslösen.
@@ -1047,7 +1330,13 @@ impl Broker {
             return;
         }
         *self.fb_last.lock().unwrap() = Some(Instant::now());
-        log("fallback_marker", &[("open_alarms", Some(json!(alarms.len()))), ("since_s", Some(json!(now - oldest)))]);
+        log(
+            "fallback_marker",
+            &[
+                ("open_alarms", Some(json!(alarms.len()))),
+                ("since_s", Some(json!(now - oldest))),
+            ],
+        );
     }
 }
 
@@ -1056,13 +1345,21 @@ impl Broker {
 fn write_marker(dir: &str, data: &[u8]) -> std::io::Result<()> {
     let cdir = std::ffi::CString::new(dir).unwrap();
     unsafe {
-        let dfd = libc::open(cdir.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        let dfd = libc::open(
+            cdir.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        );
         if dfd < 0 {
             return Err(std::io::Error::last_os_error());
         }
         let tmp = format!(".tmp-{}", unix::urandom_hex(4));
         let ctmp = std::ffi::CString::new(tmp.as_bytes()).unwrap();
-        let fd = libc::openat(dfd, ctmp.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600);
+        let fd = libc::openat(
+            dfd,
+            ctmp.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600,
+        );
         if fd < 0 {
             libc::close(dfd);
             return Err(std::io::Error::last_os_error());
@@ -1100,7 +1397,13 @@ fn local_dt(ts: f64) -> String {
         if libc::localtime_r(&t, &mut tm).is_null() {
             return String::new();
         }
-        format!("{:02}.{:02}. {:02}:{:02}", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min)
+        format!(
+            "{:02}.{:02}. {:02}:{:02}",
+            tm.tm_mday,
+            tm.tm_mon + 1,
+            tm.tm_hour,
+            tm.tm_min
+        )
     }
 }
 
@@ -1154,7 +1457,8 @@ fn spool_worker(b: &Arc<Broker>) {
 }
 
 fn main() {
-    let cfg_path = std::env::var("SIGNAL_BROKER_CONFIG").unwrap_or_else(|_| "/etc/privatius/signal-broker.json".into());
+    let cfg_path = std::env::var("SIGNAL_BROKER_CONFIG")
+        .unwrap_or_else(|_| "/etc/privatius/signal-broker.json".into());
     let cfg = match Cfg::load(&cfg_path) {
         Ok(c) => c,
         Err(e) => {
@@ -1197,23 +1501,48 @@ fn main() {
     std::thread::spawn(move || spool_worker(&b2));
 
     unsafe {
-        libc::signal(libc::SIGTERM, handle_term as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            handle_term as *const () as libc::sighandler_t,
+        );
         libc::signal(libc::SIGINT, handle_term as *const () as libc::sighandler_t);
     }
 
     let spool_path = broker.cfg.spool_dir.clone();
-    let spooled = broker.spool.as_ref().map(|s| s.lock().unwrap().count(None)).unwrap_or(0);
-    let spooled_alarms = broker.spool.as_ref().map(|s| s.lock().unwrap().count(Some("alarm"))).unwrap_or(0);
-    let tail: String = cfg.recipient.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
-    log("start", &[
-        ("version", Some(json!(VERSION))),
-        ("recipient_tail", Some(json!(tail))),
-        ("signal_socket", Some(json!(cfg.signal_socket))),
-        ("spool", Some(spool_path.clone().map(Value::String).unwrap_or(Value::Null))),
-        ("spooled", Some(json!(spooled))),
-        ("spooled_alarms", Some(json!(spooled_alarms))),
-        ("fallback", Some(json!(cfg.fallback_dir.is_some()))),
-    ]);
+    let spooled = broker
+        .spool
+        .as_ref()
+        .map(|s| s.lock().unwrap().count(None))
+        .unwrap_or(0);
+    let spooled_alarms = broker
+        .spool
+        .as_ref()
+        .map(|s| s.lock().unwrap().count(Some("alarm")))
+        .unwrap_or(0);
+    let tail: String = cfg
+        .recipient
+        .chars()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    log(
+        "start",
+        &[
+            ("version", Some(json!(VERSION))),
+            ("recipient_tail", Some(json!(tail))),
+            ("signal_socket", Some(json!(cfg.signal_socket))),
+            (
+                "spool",
+                Some(spool_path.clone().map(Value::String).unwrap_or(Value::Null)),
+            ),
+            ("spooled", Some(json!(spooled))),
+            ("spooled_alarms", Some(json!(spooled_alarms))),
+            ("fallback", Some(json!(cfg.fallback_dir.is_some()))),
+        ],
+    );
     if broker.spool.is_none() {
         log("spool_off", &[("hinweis", Some(json!("ohne Spool: alarm/warn nur im RAM, kein zweiter Alarmkanal (StateDirectory=signal-broker fehlt?)")))]);
     }
@@ -1260,6 +1589,10 @@ fn main() {
             log("stop_with_pending", &[("pending", Some(json!(*n)))]);
         }
     }
-    let spooled = broker.spool.as_ref().map(|s| s.lock().unwrap().count(None)).unwrap_or(0);
+    let spooled = broker
+        .spool
+        .as_ref()
+        .map(|s| s.lock().unwrap().count(None))
+        .unwrap_or(0);
     log("stop", &[("spooled", Some(json!(spooled)))]);
 }
