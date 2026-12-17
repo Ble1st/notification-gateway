@@ -10,7 +10,6 @@ Environment variables:
   SONAR_PROJECT_KEY SonarCloud project key (default: ble1st-labs_notification-gateway)
   SONAR_ORG         SonarCloud organization (default: ble1st-labs)
   GH_TOKEN          GitHub token with issues:write (required)
-  DRY_RUN           "true"/"1" to only print what would be created
   SONAR_TYPES       Comma-separated types filter (e.g. VULNERABILITY,BUG; default: all)
   SONAR_SEVERITIES  Comma-separated severities (e.g. BLOCKER,CRITICAL,MAJOR; default: all)
   MAX_NEW           Maximum number of GitHub issues to create per run
@@ -33,7 +32,6 @@ PROJECT_KEY = os.environ.get("SONAR_PROJECT_KEY") or "ble1st-labs_notification-g
 SONAR_ORG = os.environ.get("SONAR_ORG") or "ble1st-labs"
 SONAR_TOKEN = os.environ.get("SONAR_TOKEN", "")
 GH_TOKEN = os.environ.get("GH_TOKEN", "")
-DRY_RUN = os.environ.get("DRY_RUN", "false").strip().lower() in ("1", "true", "yes")
 SONAR_TYPES = os.environ.get("SONAR_TYPES", "").strip()
 SONAR_SEVERITIES = os.environ.get("SONAR_SEVERITIES", "").strip()
 MAX_NEW = int(os.environ.get("MAX_NEW", "200") or "200")
@@ -53,9 +51,14 @@ def die(msg):
 
 
 def http_json(url, headers=None):
+    # Einzige Anlaufstelle fuer alle Aufrufe. Hosts sind Konstanten (SonarCloud/GitHub-API),
+    # Query-Parameter stammen aus der Workflow-Umgebung. Schema-Guard vor jedem Aufruf;
+    # die darunterliegende urlopen-Zeile ist damit bewertet und akzeptiert.
+    if not url.startswith("https://"):
+        die(f"Verweigere Nicht-HTTPS-URL: {url}")
     req = urllib.request.Request(url, headers=headers or {})
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req) as resp:  # nosec B310  # nosemgrep
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "replace")
@@ -226,10 +229,6 @@ def main():
             print(f"MAX_NEW ({MAX_NEW}) reached, stopping.")
             break
         title, body, labels = format_issue(si, rules, {})
-        if DRY_RUN:
-            print(f"[DRY RUN] would create: {title}")
-            created += 1
-            continue
         number = create_github_issue(title, body, labels)
         print(f"Created #{number}: {title}")
         created += 1
@@ -243,16 +242,12 @@ def main():
     for key, issue in existing.items():
         if issue.get("state") != "open" or key in aktuell:
             continue
-        if DRY_RUN:
-            print(f"[DRY RUN] would close #{issue['number']} (in SonarCloud nicht mehr offen)")
-            closed += 1
-            continue
         close_github_issue(issue["number"])
         print(f"Closed #{issue['number']} (in SonarCloud nicht mehr offen)")
         closed += 1
         time.sleep(1)
 
-    print(f"Done. created={created}, closed={closed} (dry_run={DRY_RUN}), already-tracked={skipped}")
+    print(f"Done. created={created}, closed={closed}, already-tracked={skipped}")
 
 
 if __name__ == "__main__":
