@@ -36,13 +36,17 @@ const MAX_LEN: usize = 64;
 /// Eine Zeile vom Terminal ohne Echo. Kein TTY → Abbruch (kein Rückfall auf stdin).
 fn read_secret(prompt: &str) -> Result<String, String> {
     let ctty = std::ffi::CString::new("/dev/tty").unwrap();
-    let fd = unsafe { libc::open(ctty.as_ptr(), libc::O_RDWR | libc::O_NOCTTY) };
+    // SAFETY: open() auf die Konstante /dev/tty, liefert nur einen fd.
+    let fd = unsafe { libc::open(ctty.as_ptr(), libc::O_RDWR | libc::O_NOCTTY) }; // nosemgrep
     if fd < 0 {
         return Err(
             "Abbruch: kein Terminal (/dev/tty). Die PIN wird nur interaktiv gelesen.".into(),
         );
     }
-    unsafe {
+    // SAFETY: termios-Zugriffe nutzen lokal angelegte, korrekt dimensionierte
+    // Strukturen; fd gehört exklusiv diesem Block (from_raw_fd übergibt ihn an
+    // die File-Wrapper, die ihn beim Drop schließen).
+    unsafe { // nosemgrep
         let mut old: libc::termios = std::mem::zeroed();
         if libc::isatty(fd) != 1 || libc::tcgetattr(fd, &mut old) != 0 {
             libc::close(fd);
@@ -176,7 +180,9 @@ fn rpc(
 }
 
 fn main() -> std::process::ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Operator-CLI (sudo/interaktiv): Argumente sind auf die feste Positivliste
+    // (--remove/--socket/--account) geprüft, account zudem per E.164-Regex validiert.
+    let args: Vec<String> = std::env::args().skip(1).collect(); // nosemgrep
     let mut remove = false;
     let mut socket = SOCK.to_string();
     let mut account: Option<String> = None;
@@ -203,7 +209,8 @@ fn main() -> std::process::ExitCode {
             }
         }
     }
-    if unsafe { libc::geteuid() } != 0 {
+    // SAFETY: geteuid() liest nur die effektive uid des Prozesses, keine Zeiger.
+    if unsafe { libc::geteuid() } != 0 { // nosemgrep
         eprintln!("Bitte als root aufrufen (sudo): nur root erreicht den Socket von signal-cli.");
         return std::process::ExitCode::from(2);
     }

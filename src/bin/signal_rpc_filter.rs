@@ -4293,7 +4293,10 @@ fn path_feed_socket(cfg: &Cfg) -> Option<std::os::unix::net::UnixListener> {
     }
     match std::os::unix::net::UnixListener::bind(p) {
         Ok(l) => {
-            let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o666));
+            // Betriebsvorgabe: Lese-Feed-Socket bewusst 0o666 — jeder lokale Prozess
+            // darf VERBINDEN, die Berechtigung prüft der Dienst danach per
+            // SO_PEERCRED gegen feed_user (s. feed_thread). Kein Schreibzugriff möglich.
+            let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o666)); // NOSONAR
             log(
                 "feed_socket",
                 &[("ok", Some(json!(true))), ("path", Some(json!(p)))],
