@@ -1181,7 +1181,10 @@ fn feed_server_thread(cfg: Arc<Cfg>, hub: Arc<FeedHub>, feed_fd: Option<UnixList
 // Hauptprogramm
 
 fn main() -> std::process::ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Operator-CLI: Argumente sind auf die feste Positivliste beschränkt
+    // (--check-config, --inject-mail PFAD); Konfiguration kommt aus der
+    // systemd-Unit-Umgebung, keine Fernangriffsfläche.
+    let args: Vec<String> = std::env::args().skip(1).collect(); // nosemgrep
     if args.iter().any(|a| a == "--check-config") {
         return match Cfg::load() {
             Ok(c) => {

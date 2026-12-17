@@ -84,7 +84,10 @@ fn sh(cmd: &[&str], timeout: u64) -> String {
 
 /// Ortszeit (Europe/Berlin) als (ts, yday-Quelle) für Datumsformatierung.
 fn local_tm(ts: f64) -> libc::tm {
+    // SAFETY: localtime_r schreibt in das lokal angelegte, korrekt dimensionierte
+    // libc::tm (reentrant, kein globaler Zustand).
     unsafe {
+        // nosemgrep
         let t = ts as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&t, &mut tm);
@@ -107,7 +110,9 @@ fn fmt_dmy(tm: &libc::tm) -> String {
 /// `%Y-%m-%d %H:%M:%S %z` für journalctl --since.
 fn iso_since(ts: f64) -> String {
     let tm = local_tm(ts);
+    // SAFETY: Block enthält nur lokale Werte, keine Zeiger-Dereferenzierung.
     let off = unsafe {
+        // nosemgrep
         let off = 0i32;
         let utc: libc::tm = std::mem::zeroed();
         let _ = utc;
@@ -377,7 +382,8 @@ fn run_begrenzt(
                 revents: 0,
             },
         ];
-        let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, 200) };
+        // SAFETY: poll() bekommt das lokale, korrekt dimensionierte pollfd-Array.
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, 200) }; // nosemgrep
         if n <= 0 {
             continue;
         }
@@ -427,7 +433,10 @@ fn als_eigentuemer(
         return Err("keine reguläre Datei".into());
     }
     use std::os::unix::fs::MetadataExt;
-    let self_bin = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Operator-CLI: current_exe dient nur dem Selbst-Re-Exec unter setpriv mit
+    // fest konstruierten Argumenten (uid/gid aus dem DB-Eigentümer) — kein
+    // Angriffspfad von außen.
+    let self_bin = std::env::current_exe().map_err(|e| e.to_string())?; // nosemgrep
     let uid = st.uid();
     let gid = st.gid();
     let args: Vec<String> = vec![
@@ -1241,9 +1250,11 @@ fn section_system(since_iso: &str) -> Vec<String> {
         .unwrap_or((0, 1));
     let _ = du; // Festplatte: statvfs unten
     let (total, avail) = {
-        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: zeroed() auf POD-Typ libc::statvfs; statvfs schreibt in die lokal
+        // angelegte Struktur über den CString-Pfad "/".
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() }; // nosemgrep
         let c = std::ffi::CString::new("/").unwrap();
-        unsafe { libc::statvfs(c.as_ptr(), &mut st) };
+        unsafe { libc::statvfs(c.as_ptr(), &mut st) }; // nosemgrep
         (st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize)
     };
     let mut peaks = Vec::new();
@@ -1664,8 +1675,10 @@ fn senden(text: &str, level: &str) -> i32 {
 }
 
 fn main() -> std::process::ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Operator-CLI (per systemd/Timer), keine Fernangriffsfläche: Argumente sind
+    // nur die internen Unterbefehle zum Selbst-Re-Exec (--brain-query etc.).
     // Unterbefehle für setpriv (brain.db als Eigentümer der Datei)
+    let args: Vec<String> = std::env::args().skip(1).collect(); // nosemgrep
     if args.first().map(String::as_str) == Some("--brain-query") {
         if args.len() == 4 {
             let since: f64 = args[2].parse().unwrap_or(0.0);

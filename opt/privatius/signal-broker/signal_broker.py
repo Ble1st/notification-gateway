@@ -157,7 +157,9 @@ LEVELS = {"info": "", "warn": "⚠️ ", "alarm": "🚨 ALARM: "}
 
 SECRET_PATTERNS = [
     # key=value / key: value mit verdächtigem Schlüsselnamen
-    (re.compile(r"(?i)\b([\w.-]*(?:api[_-]?key|token|secret|passw(?:or)?d|passphrase|private[_-]?key)[\w.-]*)(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|\S+)"),
+    # Quantoren begrenzt (S8786): verhindert super-lineares Backtracking; echte
+    # Schlüsselnamen sind weit kürzer als 128 Zeichen.
+    (re.compile(r"(?i)\b([\w.-]{0,128}(?:api[_-]?key|token|secret|passw(?:or)?d|passphrase|private[_-]?key)[\w.-]{0,128})(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|\S+)"),
      r"\1\2[REDACTED]"),
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"), "[REDACTED]"),
@@ -409,7 +411,9 @@ class Spool:
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
             raise OSError(f"Spool {path}: kein eigenes Verzeichnis")
         if st.st_mode & 0o077:
-            os.chmod(path, 0o700)
+            # Spool-Verzeichnis bewusst 0o700 (nur Owner): härter geht nicht,
+            # group/other sind hier bereits ausgeschlossen.
+            os.chmod(path, 0o700)  # nosemgrep
         self.dfd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         self.entries: dict[str, tuple[str, float]] = {}      # Name -> (level, ts)
         self._scan()
@@ -840,7 +844,7 @@ class Broker:
                 try:
                     os.write(fd, data)
                     # Lesbar für den DynamicUser von privatius-alarm-fallback; Inhalt ist inhaltsfrei.
-                    os.fchmod(fd, 0o644)
+                    os.fchmod(fd, 0o644)  # NOSONAR
                     os.fsync(fd)
                 finally:
                     os.close(fd)
@@ -913,7 +917,9 @@ def listen_socket(cfg: dict) -> socket.socket:
         pass
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.bind(path)
-    os.chmod(path, 0o660)
+    # Betriebsvorgabe: Unix-Socket bewusst 0o660 (root + Gruppe notify) — die
+    # Berechtigung steckt in der Gruppe, nicht in den Dateirechten.
+    os.chmod(path, 0o660)  # nosemgrep  # nosec B103
     s.listen(16)
     s.setblocking(False)
     return s

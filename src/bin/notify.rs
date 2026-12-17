@@ -25,7 +25,9 @@ use std::os::unix::net::UnixStream;
 const SOCK: &str = "/run/signal-broker/notify.sock";
 
 fn main() -> std::process::ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Operator-CLI: Argumente sind der Nachrichtentext bzw. die feste Positivliste
+    // (-l/--level info|warn|alarm, --ping, --socket); level wird unten validiert.
+    let args: Vec<String> = std::env::args().skip(1).collect(); // nosemgrep
     let mut level = "info".to_string();
     let mut ping = false;
     let mut socket = SOCK.to_string();

@@ -12,7 +12,10 @@ use std::os::unix::prelude::RawFd;
 /// das ist die Grundlage der gesamten Berechtigung des signal-broker (Gruppe
 /// „notify“ darf den Socket öffnen) und des Lese-Feeds (nur `feed_user`).
 pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
+    // SAFETY: getsockopt(SO_PEERCRED) schreibt höchstens sizeof(ucred) Bytes in das
+    // korrekt dimensionierte, lokal angelegte `creds`; `fd` gehört zum offenen Stream.
     unsafe {
+        // nosemgrep
         let mut creds: libc::ucred = std::mem::zeroed();
         let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
         let fd = stream.as_raw_fd();

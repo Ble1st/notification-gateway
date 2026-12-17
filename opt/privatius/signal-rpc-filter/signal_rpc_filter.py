@@ -270,7 +270,8 @@ _PORT = re.compile(r"[1-9][0-9]{0,4}")
 # Werte werden mit URLDecoder dekodiert (ungültiges %-Escape -> Ausnahme -> DATEI-Pfad!),
 # "." passt nicht auf Zeilenenden, base64 mit Base64.getDecoder() (streng). Deshalb hier:
 # "data:" und ";base64" klein, Werte ohne ; , Steuerzeichen/Zeilenenden, % nur als %XX.
-_TOKEN = r"[A-Za-z0-9!#$&^_.+-]{1,127}"
+# (B105 false positive: Regex-Zeichenklasse für data:-URI-Token, kein Passwort.)
+_TOKEN = r"[A-Za-z0-9!#$&^_.+-]{1,127}"  # nosec B105
 _PVAL = r"(?:[^;,%\x00-\x1f\x7f\x85  ]|%[0-9A-Fa-f]{2}){1,255}"
 _DATA_HDR = re.compile(rf"data:{_TOKEN}/{_TOKEN}(?:;[A-Za-z0-9!#$&^_.+-]{{1,64}}={_PVAL})*;base64")
 _B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
@@ -302,10 +303,12 @@ _USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
 # URL-sicher, an allen drei Ausrichtungen — Base64 eines längeren Textes enthält den Wert sonst je nach
 # Position anders). Nicht erkannt: Zerstückeln, eigene Verschlüsselung — der Köder ist ein Stolperdraht,
 # keine vollständige DLP.
+# REFERENZ-BAUSTEIN: Die vier Imports gehören zum Baustein (selbstenthalten, damit er
+# unverändert in jeden Dienst kopiert werden kann) — F811 ist hier beabsichtigt.
 import base64
-import json
+import json  # noqa: F811
 import os
-import time
+import time  # noqa: F811
 
 KOEDER_CRED = "privatius-koeder"
 KOEDER_SPOOL = "/run/privatius-koeder"
@@ -1107,7 +1110,9 @@ def fetch_contact_pairs(pol: Policy) -> tuple[int, set[tuple[str, str]]]:
     host, port = pol.upstream
     body = json.dumps({"jsonrpc": "2.0", "id": "signal-rpc-filter-resolve", "method": "listContacts",
                        "params": {"account": pol.account, "allRecipients": True}}).encode("ascii")
-    conn = http.client.HTTPConnection(host, port, timeout=pol.c["check_timeout_s"])
+    # Upstream ist signal-cli auf Loopback (Default 127.0.0.1:8086) — signal-cli
+    # bietet kein TLS, ein HTTPS-Upgrade ist hier nicht möglich (bewusst HTTP).
+    conn = http.client.HTTPConnection(host, port, timeout=pol.c["check_timeout_s"])  # NOSONAR
     try:
         conn.request("POST", "/api/v1/rpc", body=body,
                      headers={"Content-Type": "application/json", "Connection": "close"})
@@ -1477,7 +1482,9 @@ class Handler(BaseHTTPRequestHandler):
     def log_request(self, code="-", size="-") -> None:
         pass                                          # eigenes Audit statt Access-Log
 
-    def log_message(self, fmt: str, *args) -> None:
+    # Parameternamen bewusst anders als in der Basisklasse (`format`), um das
+    # Builtin nicht zu shadown — Signatur bleibt kompatibel.
+    def log_message(self, fmt: str, *args) -> None:  # pylint: disable=W0221
         log("http_error", req=self.rid, msg=(fmt % args)[:200])
 
     # Alle Methoden landen im selben Verteiler; unbekannte Methoden -> 501 (http.server).
@@ -1563,7 +1570,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _check(self) -> None:
         c, t0 = self.pol.c, time.monotonic()
-        conn = http.client.HTTPConnection(*self.pol.upstream, timeout=c["check_timeout_s"])
+        conn = http.client.HTTPConnection(*self.pol.upstream, timeout=c["check_timeout_s"])  # NOSONAR
         try:
             conn.request("GET", "/api/v1/check", headers={"Connection": "close"})
             resp = conn.getresponse()
@@ -1677,7 +1684,9 @@ class Handler(BaseHTTPRequestHandler):
             # 2026-11-25 (fix-b8): "AKIA…" oder "a\/b" im Body: das Objekt so prüfen, wie es weitergeleitet
             # würde (neu serialisiert, ensure_ascii — bleibt 1 Byte/Zeichen). Auch bei später abgelehnten
             # Anfragen (z. B. fremder Empfänger): der Köder ist ein Stolperdraht.
-            if esc and self._koeder_rpc(rec, lambda: (json.dumps(obj, ensure_ascii=True, separators=(",", ":"),
+            # (F821 false positive: die Lambda wird in _koeder_stufe synchron aufgerufen,
+            #  bevor `del obj` unten die Bindung löst — Laufzeit ist sauber.)
+            if esc and self._koeder_rpc(rec, lambda: (json.dumps(obj, ensure_ascii=True, separators=(",", ":"),  # noqa: F821
                                                                  allow_nan=False),)):
                 return
             js = self._decide(obj, rec)
@@ -1762,7 +1771,7 @@ class Handler(BaseHTTPRequestHandler):
         c = self.pol.c
         st, decision = rec.pop("_st"), rec.pop("_decision")
         reason, keys = rec.pop("_reason"), rec.pop("_keys")
-        conn = http.client.HTTPConnection(*self.pol.upstream, timeout=c["upstream_connect_timeout_s"])
+        conn = http.client.HTTPConnection(*self.pol.upstream, timeout=c["upstream_connect_timeout_s"])  # NOSONAR
         status, total, peek = 502, 0, b""
         try:
             try:
@@ -2369,7 +2378,8 @@ def sd_notify(msg: str) -> None:
 
 
 def upstream_ready(pol: Policy) -> bool:
-    conn = http.client.HTTPConnection(*pol.upstream, timeout=3)
+    # Bereitschaftstest gegen den lokalen signal-cli auf Loopback (kein TLS möglich).
+    conn = http.client.HTTPConnection(*pol.upstream, timeout=3)  # NOSONAR
     try:
         conn.request("GET", "/api/v1/check", headers={"Connection": "close"})
         return conn.getresponse().status == 200

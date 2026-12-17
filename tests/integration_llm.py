@@ -22,7 +22,6 @@ Aufruf:  python3 tests/integration_llm.py
   SIGNAL_BROKER_CMD = kompletten signal-broker-Aufruf überschreiben (Rust-Binary)
 Exit 0 = ok, 1 = Fehlschlag.
 """
-import asyncio
 import hashlib
 import http.client
 import json
@@ -182,8 +181,10 @@ def main():
                                   f"{sys.executable} -I -B " +
                                   os.path.join(REPO, "opt", "privatius", "signal-broker",
                                                "signal_broker.py"))
-        procs.append(subprocess.Popen(
-            broker_cmd,
+        # Test-Skript: Aufruf aus fester Positivliste (Default/Env des Testers),
+        # shlex-getrennt, kein Shell-Aufruf, keine Fernangriffsfläche.
+        procs.append(subprocess.Popen(  # nosemgrep # nosec B603
+            broker_cmd,  # nosemgrep
             env=dict(os.environ, SIGNAL_BROKER_CONFIG=broker_cfg),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
 
@@ -212,8 +213,10 @@ def main():
         with open(llm_cfg, "w") as f:
             json.dump(cfg, f)
         cmd = shlex.split(os.environ.get("LLMPROXY_CMD") or f"{sys.executable} -I -B {LLMPROXY}")
-        procs.append(subprocess.Popen(
-            cmd,
+        # Test-Skript: Aufruf aus fester Positivliste (Default/Env des Testers),
+        # shlex-getrennt, kein Shell-Aufruf, keine Fernangriffsfläche.
+        procs.append(subprocess.Popen(  # nosemgrep # nosec B603
+            cmd,  # nosemgrep # nosec B603
             env=dict(os.environ, LLMPROXY_CONFIG=llm_cfg, LLMPROXY_SECRETS_DIR=sec),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 

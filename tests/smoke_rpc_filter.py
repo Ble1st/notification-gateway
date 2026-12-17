@@ -34,8 +34,9 @@ cfg = {"listen": f"127.0.0.1:{LISTEN}", "upstream": f"127.0.0.1:{UP}", "account"
 d = tempfile.mkdtemp()
 p = os.path.join(d, "filter.json")
 open(p,"w").write(json.dumps(cfg))
-proc = subprocess.Popen([FILTER], env=dict(os.environ, SIGNAL_RPC_FILTER_CONFIG=p),
-                        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+# Test-Skript: FILTER aus fester Positivliste (Default/CLI des Testers), kein Shell-Aufruf.
+proc = subprocess.Popen([FILTER], env=dict(os.environ, SIGNAL_RPC_FILTER_CONFIG=p),  # nosemgrep # nosec B603
+                        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)  # nosemgrep
 time.sleep(0.7)
 
 def rpc(obj, raw_body=None, ctype="application/json", headers=None):

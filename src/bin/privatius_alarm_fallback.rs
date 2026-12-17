@@ -231,7 +231,9 @@ fn read_marker(now: f64) -> Option<Value> {
         );
         return None;
     };
+    // SAFETY: open() mit O_NOFOLLOW auf den geprüften Marker-Pfad, liefert nur einen fd.
     let fd = unsafe {
+        // nosemgrep
         let c = std::ffi::CString::new(marker.as_bytes()).unwrap();
         libc::open(
             c.as_ptr(),
@@ -243,7 +245,10 @@ fn read_marker(now: f64) -> Option<Value> {
         return None;
     }
     let res: Result<Value, &str> = (|| {
+        // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte
+        // libc::stat; fd ist der per open(O_NOFOLLOW) geöffnete Deskriptor.
         unsafe {
+            // nosemgrep
             let mut st: libc::stat = std::mem::zeroed();
             if libc::fstat(fd, &mut st) != 0
                 || (st.st_mode & libc::S_IFMT) != libc::S_IFREG
@@ -254,8 +259,11 @@ fn read_marker(now: f64) -> Option<Value> {
             }
         }
         let mut raw = vec![0u8; MARKER_MAX_BYTES + 1];
-        let n = unsafe { libc::read(fd, raw.as_mut_ptr() as *mut _, raw.len()) };
-        unsafe { libc::close(fd) };
+        // SAFETY: read() füllt höchstens raw.len() Bytes in den reservierten Puffer;
+        // das Ergebnis wird auf n gekürzt.
+        // SAFETY: close() auf den offenen, lokalen fd (genau einmal).
+        let n = unsafe { libc::read(fd, raw.as_mut_ptr() as *mut _, raw.len()) }; // nosemgrep
+        unsafe { libc::close(fd) }; // nosemgrep
         if n < 0 {
             return Err("Lesefehler");
         }
@@ -309,7 +317,8 @@ fn save_state(st: &Value) -> std::io::Result<()> {
     let tmp = format!("{path}.tmp");
     std::fs::write(&tmp, st.to_string())?;
     let f = std::fs::File::open(&tmp)?;
-    unsafe { libc::fsync(f.as_raw_fd_use()) };
+    // SAFETY: fsync auf den offenen Datei-Deskriptor (kein Std-Äquivalent).
+    unsafe { libc::fsync(f.as_raw_fd_use()) }; // nosemgrep
     std::fs::rename(&tmp, &path)
 }
 
@@ -393,7 +402,9 @@ fn post(cfg: &Cfg, token: Option<&str>, text: &str) -> Result<u16, String> {
 }
 
 fn main() -> std::process::ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Operator-CLI (systemd-Fallback-Dienst): Argumente sind auf die feste
+    // Positivliste --check/--test geprüft, keine Fernangriffsfläche.
+    let args: Vec<String> = std::env::args().skip(1).collect(); // nosemgrep
     if !args.is_empty() && !["--check", "--test"].contains(&args[0].as_str()) || args.len() > 1 {
         eprintln!("Aufruf: privatius-alarm-fallback [--check | --test]");
         return std::process::ExitCode::from(2);

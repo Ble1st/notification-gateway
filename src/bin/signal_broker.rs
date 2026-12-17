@@ -483,7 +483,10 @@ impl Spool {
     ) -> std::io::Result<Spool> {
         std::fs::create_dir_all(path)?;
         let c = std::ffi::CString::new(path).unwrap();
+        // SAFETY: stat() schreibt in das lokal angelegte, korrekt dimensionierte
+        // libc::stat; chmod läuft auf dem geprüften Spool-Verzeichnis (0o700, nur Owner).
         unsafe {
+            // nosemgrep
             let mut st: libc::stat = std::mem::zeroed();
             if libc::stat(c.as_ptr(), &mut st) != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFDIR
             {
@@ -502,7 +505,9 @@ impl Spool {
                 libc::chmod(c.as_ptr(), 0o700);
             }
         }
+        // SAFETY: open() mit O_NOFOLLOW|O_CLOEXEC auf konstanten Pfad, liefert nur einen fd.
         let dfd = unsafe {
+            // nosemgrep
             libc::open(
                 c.as_ptr(),
                 libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
@@ -566,11 +571,13 @@ impl Spool {
 
     fn unlink(&self, name: &str) {
         let c = std::ffi::CString::new(name).unwrap();
-        unsafe { libc::unlinkat(self.dfd, c.as_ptr(), 0) };
+        // SAFETY: unlinkat relativ zum eigenen Verzeichnis-fd, Name ohne NUL aus CString.
+        unsafe { libc::unlinkat(self.dfd, c.as_ptr(), 0) }; // nosemgrep
     }
 
     fn fsync_dir(&self) {
-        unsafe { libc::fsync(self.dfd) };
+        // SAFETY: fsync auf dem offenen, eigenen Verzeichnis-fd.
+        unsafe { libc::fsync(self.dfd) }; // nosemgrep
     }
 
     fn count(&self, level: Option<&str>) -> usize {
@@ -676,7 +683,9 @@ impl Spool {
         );
         let tmp = format!(".tmp-{name}");
         let ctmp = std::ffi::CString::new(tmp.as_bytes()).unwrap();
+        // SAFETY: openat relativ zum eigenen dfd mit O_EXCL|O_NOFOLLOW (atomar, Modus 0600).
         let fd = unsafe {
+            // nosemgrep
             libc::openat(
                 self.dfd,
                 ctmp.as_ptr(),
@@ -689,7 +698,10 @@ impl Spool {
         }
         let ok = (|| -> bool {
             let mut off = 0usize;
+            // SAFETY: write() schreibt aus dem Slice ab off mit passender Länge;
+            // Teilschreiber werden in der Schleife behandelt.
             unsafe {
+                // nosemgrep
                 while off < data.len() {
                     let n = libc::write(fd, data[off..].as_ptr() as *const _, data.len() - off);
                     if n <= 0 {
@@ -701,14 +713,16 @@ impl Spool {
             }
             true
         })();
-        unsafe { libc::close(fd) };
+        // SAFETY: close() auf den offenen, lokalen fd (genau einmal).
+        unsafe { libc::close(fd) }; // nosemgrep
         if !ok {
             self.unlink(&tmp);
             return false;
         }
         let cname = std::ffi::CString::new(name.as_bytes()).unwrap();
+        // SAFETY: renameat atomar innerhalb desselben eigenen Verzeichnisses.
         let renamed =
-            unsafe { libc::renameat(self.dfd, ctmp.as_ptr(), self.dfd, cname.as_ptr()) == 0 };
+            unsafe { libc::renameat(self.dfd, ctmp.as_ptr(), self.dfd, cname.as_ptr()) == 0 }; // nosemgrep
         if !renamed {
             self.unlink(&tmp);
             return false;
@@ -745,7 +759,10 @@ impl Spool {
             return None;
         }
         let res: Result<Job, String> = (|| {
+            // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte
+            // libc::stat; fd ist der per openat geprüft geöffnete Deskriptor.
             unsafe {
+                // nosemgrep
                 let mut st: libc::stat = std::mem::zeroed();
                 if libc::fstat(fd, &mut st) != 0
                     || (st.st_mode & libc::S_IFMT) != libc::S_IFREG
@@ -755,8 +772,11 @@ impl Spool {
                 }
             }
             let mut raw = vec![0u8; self.max_bytes + 1];
-            let n = unsafe { libc::read(fd, raw.as_mut_ptr() as *mut _, raw.len()) };
-            unsafe { libc::close(fd) };
+            // SAFETY: read() füllt höchstens raw.len() Bytes in den reservierten Puffer;
+            // das Ergebnis wird auf n gekürzt.
+            // SAFETY: close() auf den offenen, lokalen fd (genau einmal).
+            let n = unsafe { libc::read(fd, raw.as_mut_ptr() as *mut _, raw.len()) }; // nosemgrep
+            unsafe { libc::close(fd) }; // nosemgrep
             if n < 0 {
                 return Err("Lesefehler".into());
             }
@@ -804,7 +824,8 @@ impl Spool {
 
 impl Drop for Spool {
     fn drop(&mut self) {
-        unsafe { libc::close(self.dfd) };
+        // SAFETY: close() auf den eigenen dfd; Drop läuft genau einmal.
+        unsafe { libc::close(self.dfd) }; // nosemgrep
     }
 }
 
