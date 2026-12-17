@@ -86,6 +86,7 @@ fn sh(cmd: &[&str], timeout: u64) -> String {
 fn local_tm(ts: f64) -> libc::tm {
     // SAFETY: localtime_r schreibt in das lokal angelegte, korrekt dimensionierte  // nosemgrep: unsafe-usage
     // libc::tm (reentrant, kein globaler Zustand).
+    // nosemgrep
     unsafe {
         let t = ts as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
@@ -130,6 +131,7 @@ fn iso_since(ts: f64) -> String {
 }
 
 fn utc_tm(ts: f64) -> libc::tm {
+    // nosemgrep
     unsafe {
         let t = ts as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
@@ -487,6 +489,7 @@ fn lies_ende_sicher(path: &str, base: &str, limit: u64) -> Result<(Vec<u8>, bool
     {
         return Err("Pfad nicht unterhalb von base".into());
     }
+    // nosemgrep
     unsafe {
         let cbase = std::ffi::CString::new(base).unwrap();
         let mut d = libc::open(

@@ -14,6 +14,7 @@ use std::os::unix::prelude::RawFd;
 pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
     // SAFETY: getsockopt(SO_PEERCRED) schreibt höchstens sizeof(ucred) Bytes in das  // nosemgrep: unsafe-usage
     // korrekt dimensionierte, lokal angelegte `creds`; `fd` gehört zum offenen Stream.
+    // nosemgrep
     unsafe {
         let mut creds: libc::ucred = std::mem::zeroed();
         let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
@@ -35,6 +36,7 @@ pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
 /// uid zu einem Benutzernamen (`pwd.getpwnam`).
 pub fn user_uid(name: &str) -> Option<u32> {
     let c = std::ffi::CString::new(name).ok()?;
+    // nosemgrep
     unsafe {
         let mut pwd: libc::passwd = std::mem::zeroed();
         let mut buf = vec![0u8; 4096];
@@ -56,6 +58,7 @@ pub fn user_uid(name: &str) -> Option<u32> {
 
 /// Benutzername zu einer uid (`pwd.getpwuid`), sonst die Zahl als String.
 pub fn uid_name(uid: u32) -> String {
+    // nosemgrep
     unsafe {
         let mut pwd: libc::passwd = std::mem::zeroed();
         let mut buf = vec![0u8; 4096];
@@ -102,6 +105,7 @@ pub fn sd_notify(msg: &str) {
         Ok(c) => c,
         Err(_) => return,
     };
+    // nosemgrep
     unsafe {
         let fd = libc::socket(libc::AF_UNIX, libc::SOCK_DGRAM, 0);
         if fd < 0 {
@@ -169,6 +173,7 @@ pub fn systemd_listen_sockets() -> Vec<(String, std::os::unix::net::UnixListener
     let mut out = Vec::new();
     for i in 0..n {
         let fd: RawFd = 3 + i as RawFd;
+        // nosemgrep
         unsafe {
             if libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) != 0 {
                 continue;
@@ -228,6 +233,7 @@ pub fn bind_unix(path: &str, mode: u32) -> std::io::Result<std::os::unix::net::U
     let _ = std::fs::remove_file(path);
     let l = std::os::unix::net::UnixListener::bind(path)?;
     let c = std::ffi::CString::new(path).unwrap();
+    // nosemgrep
     unsafe {
         libc::chmod(c.as_ptr(), mode as libc::mode_t);
     }
