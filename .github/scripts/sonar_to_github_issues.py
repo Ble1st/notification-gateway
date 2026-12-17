@@ -233,6 +233,7 @@ def main():
         number = create_github_issue(title, body, labels)
         print(f"Created #{number}: {title}")
         created += 1
+        time.sleep(1)  # Erstellungs-Bursts triggern GitHubs sekundaeres Limit (200 Issues/Sekunde)
 
     # Erledigte Findings aufräumen: nur Issues zu Keys, die SonarCloud nicht mehr offen meldet.
     # Ein HTTP-Fehler lässt die Abfrage bereits abstürzen (die()), eine leere Liste ist also echt
