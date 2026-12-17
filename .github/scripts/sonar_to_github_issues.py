@@ -7,7 +7,7 @@ closes the ones whose finding SonarCloud no longer reports.
 
 Environment variables:
   SONAR_TOKEN       SonarCloud user token (required)
-  SONAR_PROJECT_KEY SonarCloud project key (default: ble1st-labsnotification-gateway)
+  SONAR_PROJECT_KEY SonarCloud project key (default: ble1st-labs_notification-gateway)
   SONAR_ORG         SonarCloud organization (default: ble1st-labs)
   GH_TOKEN          GitHub token with issues:write (required)
   DRY_RUN           "true"/"1" to only print what would be created
@@ -29,7 +29,7 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "")
 MARKER_START = "<!-- sonarcloud-issue:"
 MARKER_END = ":sonarcloud-issue -->"
 
-PROJECT_KEY = os.environ.get("SONAR_PROJECT_KEY") or "ble1st-labsnotification-gateway"
+PROJECT_KEY = os.environ.get("SONAR_PROJECT_KEY") or "ble1st-labs_notification-gateway"
 SONAR_ORG = os.environ.get("SONAR_ORG") or "ble1st-labs"
 SONAR_TOKEN = os.environ.get("SONAR_TOKEN", "")
 GH_TOKEN = os.environ.get("GH_TOKEN", "")
