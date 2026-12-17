@@ -231,9 +231,8 @@ fn read_marker(now: f64) -> Option<Value> {
         );
         return None;
     };
-    // SAFETY: open() mit O_NOFOLLOW auf den geprüften Marker-Pfad, liefert nur einen fd.
+    // SAFETY: open() mit O_NOFOLLOW auf den geprüften Marker-Pfad, liefert nur einen fd.  // nosemgrep: unsafe-usage
     let fd = unsafe {
-        // nosemgrep
         let c = std::ffi::CString::new(marker.as_bytes()).unwrap();
         libc::open(
             c.as_ptr(),
@@ -245,10 +244,9 @@ fn read_marker(now: f64) -> Option<Value> {
         return None;
     }
     let res: Result<Value, &str> = (|| {
-        // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte
+        // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte  // nosemgrep: unsafe-usage
         // libc::stat; fd ist der per open(O_NOFOLLOW) geöffnete Deskriptor.
         unsafe {
-            // nosemgrep
             let mut st: libc::stat = std::mem::zeroed();
             if libc::fstat(fd, &mut st) != 0
                 || (st.st_mode & libc::S_IFMT) != libc::S_IFREG

@@ -483,10 +483,9 @@ impl Spool {
     ) -> std::io::Result<Spool> {
         std::fs::create_dir_all(path)?;
         let c = std::ffi::CString::new(path).unwrap();
-        // SAFETY: stat() schreibt in das lokal angelegte, korrekt dimensionierte
+        // SAFETY: stat() schreibt in das lokal angelegte, korrekt dimensionierte  // nosemgrep: unsafe-usage
         // libc::stat; chmod läuft auf dem geprüften Spool-Verzeichnis (0o700, nur Owner).
         unsafe {
-            // nosemgrep
             let mut st: libc::stat = std::mem::zeroed();
             if libc::stat(c.as_ptr(), &mut st) != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFDIR
             {
@@ -505,9 +504,8 @@ impl Spool {
                 libc::chmod(c.as_ptr(), 0o700);
             }
         }
-        // SAFETY: open() mit O_NOFOLLOW|O_CLOEXEC auf konstanten Pfad, liefert nur einen fd.
+        // SAFETY: open() mit O_NOFOLLOW|O_CLOEXEC auf konstanten Pfad, liefert nur einen fd.  // nosemgrep: unsafe-usage
         let dfd = unsafe {
-            // nosemgrep
             libc::open(
                 c.as_ptr(),
                 libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
@@ -683,9 +681,8 @@ impl Spool {
         );
         let tmp = format!(".tmp-{name}");
         let ctmp = std::ffi::CString::new(tmp.as_bytes()).unwrap();
-        // SAFETY: openat relativ zum eigenen dfd mit O_EXCL|O_NOFOLLOW (atomar, Modus 0600).
+        // SAFETY: openat relativ zum eigenen dfd mit O_EXCL|O_NOFOLLOW (atomar, Modus 0600).  // nosemgrep: unsafe-usage
         let fd = unsafe {
-            // nosemgrep
             libc::openat(
                 self.dfd,
                 ctmp.as_ptr(),
@@ -698,10 +695,9 @@ impl Spool {
         }
         let ok = (|| -> bool {
             let mut off = 0usize;
-            // SAFETY: write() schreibt aus dem Slice ab off mit passender Länge;
+            // SAFETY: write() schreibt aus dem Slice ab off mit passender Länge;  // nosemgrep: unsafe-usage
             // Teilschreiber werden in der Schleife behandelt.
             unsafe {
-                // nosemgrep
                 while off < data.len() {
                     let n = libc::write(fd, data[off..].as_ptr() as *const _, data.len() - off);
                     if n <= 0 {
@@ -759,10 +755,9 @@ impl Spool {
             return None;
         }
         let res: Result<Job, String> = (|| {
-            // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte
+            // SAFETY: fstat schreibt in das lokal angelegte, korrekt dimensionierte  // nosemgrep: unsafe-usage
             // libc::stat; fd ist der per openat geprüft geöffnete Deskriptor.
             unsafe {
-                // nosemgrep
                 let mut st: libc::stat = std::mem::zeroed();
                 if libc::fstat(fd, &mut st) != 0
                     || (st.st_mode & libc::S_IFMT) != libc::S_IFREG
