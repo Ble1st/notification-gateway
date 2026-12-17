@@ -6,3 +6,6 @@ deploy/run/
 /target
 # signal-cli-Tarball fuer Containerfile.signal-cli.fq (lokal herunterladen, ~120 MB)
 signal-cli.tar.gz
+# Python-Bytecode (z. B. von py_compile-Tests)
+__pycache__/
+*.pyc

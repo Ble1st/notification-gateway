@@ -204,14 +204,17 @@ def main():
     cfgp.write_text(json.dumps(cfg))
 
     # --- 1) --check-config ---
-    r = subprocess.run([BIN, "--check-config"], env={**os.environ, "EMAIL_GATEWAY_CFG": str(cfgp)},
+    # Test-Skript: BIN/Argumente stammen aus fester Positivliste (Default/CLI des
+    # Testers), kein Shell-Aufruf, keine Fernangriffsfläche.
+    r = subprocess.run([BIN, "--check-config"], env={**os.environ, "EMAIL_GATEWAY_CFG": str(cfgp)},  # nosemgrep
                        capture_output=True, text=True)
     check("check-config ok", r.returncode == 0, r.stderr)
 
     # --- 2) --inject-mail (CLI-Pfad) ---
     eml = tmp / "mail.eml"
     eml.write_text("From: chef@example.net\nSubject: ALARM Wasser\n\nDer Keller laeuft voll.\n")
-    r = subprocess.run([BIN, "--inject-mail", str(eml)], env={
+    # Test-Skript: Argumente aus fester Positivliste (BIN, Testdatei im tmpdir).
+    r = subprocess.run([BIN, "--inject-mail", str(eml)], env={  # nosemgrep
         **os.environ, "EMAIL_GATEWAY_CFG": str(cfgp), "STATE_DIRECTORY": str(state)},
         capture_output=True, text=True)
     check("inject-mail erlaubter Absender", r.returncode == 0, r.stderr)
@@ -220,15 +223,18 @@ def main():
     broker.lines.clear()
     eml2 = tmp / "boese.eml"
     eml2.write_text("From: spam@example.net\nSubject: Gewinn\n\nSie haben gewonnen.\n")
-    r = subprocess.run([BIN, "--inject-mail", str(eml2)], env={
+    # Test-Skript: Argumente aus fester Positivliste (BIN, Testdatei im tmpdir).
+    r = subprocess.run([BIN, "--inject-mail", str(eml2)], env={  # nosemgrep
         **os.environ, "EMAIL_GATEWAY_CFG": str(cfgp), "STATE_DIRECTORY": str(state)},
         capture_output=True, text=True)
     check("inject-mail unzulaessiger Absender abgewiesen", r.returncode == 3, str(r.returncode))
 
     # --- Daemon starten ---
+    # Test-Platzhalter für den Mock-Daemon, kein echtes Secret.
     env = {**os.environ, "EMAIL_GATEWAY_CFG": str(cfgp), "STATE_DIRECTORY": str(state),
-           "EMAIL_PASSWORD": "geheim"}
-    daemon = subprocess.Popen([BIN], env=env)
+           "EMAIL_PASSWORD": "geheim"}  # nosec B105
+    # Test-Skript: BIN aus fester Positivliste (Default/CLI des Testers).
+    daemon = subprocess.Popen([BIN], env=env)  # nosemgrep
     time.sleep(1.0)
 
     try:
